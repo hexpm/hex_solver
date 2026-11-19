@@ -134,6 +134,10 @@ defmodule HexSolver.Incompatibility do
     "#{terse_name(term, opts)} is forbidden"
   end
 
+  def to_string(%Incompatibility{terms: [%Term{positive: false, optional: true} = term]}, opts) do
+    "#{terse_name(%Term{term | positive: true}, opts)} is required if #{bright(term.package_range.name, opts)} is selected"
+  end
+
   def to_string(%Incompatibility{terms: [%Term{positive: false} = term]}, opts) do
     "#{terse_name(%Term{term | positive: true}, opts)} is required"
   end
@@ -428,7 +432,11 @@ defmodule HexSolver.Incompatibility do
 
   defp term_abs(%Term{} = term), do: %Term{term | positive: true}
 
-  defp bright_term_abs(term, opts), do: bright(Term.to_string(term_abs(term)), opts)
+  defp bright_term_abs(term, opts),
+    do: [bright(Term.to_string(term_abs(term)), opts), optional(term)]
+
+  defp optional(%Term{optional: true}), do: " (optional)"
+  defp optional(%Term{optional: false}), do: ""
 
   defimpl String.Chars do
     defdelegate to_string(incompatibility), to: HexSolver.Incompatibility

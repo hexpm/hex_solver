@@ -151,8 +151,40 @@ defmodule HexSolver.FailureTest do
     Registry.put("foo", "2.0.0", [])
 
     assert run([{"foo", "~> 2.0"}], [{"foo", "1.0.0"}]) == """
-           Because "the lock" specifies "foo 1.0.0", "foo 1.0.0" is required.
+           Because "the lock" specifies "foo 1.0.0" (optional), "foo 1.0.0" is required if "foo" is selected.
            So, because "your app" depends on "foo ~> 2.0", version solving failed.\
+           """
+  end
+
+  test "optional dependency" do
+    Registry.put("foo", "1.0.0", [{"bar", "~> 1.0", optional: true}])
+    Registry.put("bar", "1.0.0", [])
+    Registry.put("bar", "2.0.0", [])
+
+    assert run([{"foo", "1.0.0"}, {"bar", "2.0.0"}]) == """
+           Because every version of "foo" depends on "bar ~> 1.0" (optional) and "your app" depends on "bar 2.0.0", no version of "foo" is allowed.
+           So, because "your app" depends on "foo 1.0.0", version solving failed.\
+           """
+  end
+
+  test "optional dependency of a dependency" do
+    Registry.put("b", "1.1.0", [{"c", "1.1.0 or 2.0.0"}])
+    Registry.put("c", "1.1.0", [{"d", "~> 1.0.0", optional: true}])
+    Registry.put("d", "2.0.0", [])
+
+    assert run([{"b", "~> 1.0"}, {"d", "1.1.0 or 2.0.0"}]) == """
+           Because every version of "b" depends on "c 1.1.0 or 2.0.0" which depends on "d ~> 1.0.0" (optional), "b" requires "d ~> 1.0.0" (optional).
+           So, because "your app" depends on both "b ~> 1.0" and "d 1.1.0 or 2.0.0", version solving failed.\
+           """
+  end
+
+  test "locked package from another repo" do
+    Registry.put("x", "foo", "1.0.0", [])
+    Registry.put("y", "foo", "1.0.0", [])
+
+    assert run([{"foo", "1.0.0", repo: "y"}], [{"foo", "1.0.0", repo: "x"}]) == """
+           Because "the lock" specifies "x/foo 1.0.0" (optional), "x/foo 1.0.0" is required if "foo" is selected.
+           So, because "your app" depends on "y/foo 1.0.0", version solving failed.\
            """
   end
 
@@ -175,8 +207,8 @@ defmodule HexSolver.FailureTest do
     Registry.put("f", "1.0.0", [])
 
     assert run([{"b", ">= 1.0.0"}, {"d", "~> 1.0"}]) == """
-           Because "d >= 1.2.0" depends on "x/f ~> 1.0" and "d < 1.2.0" depends on "f ~> 1.1", "d" requires "f ~> 1.1" or "x/f ~> 1.0".
-           And because every version of "b" depends on "f 1.0.0", if "b" and "d" then "x/f ~> 1.0".
+           Because "d >= 1.2.0" depends on "x/f ~> 1.0" (optional) and "d < 1.2.0" depends on "f ~> 1.1" (optional), "d" requires "f ~> 1.1" (optional) or "x/f ~> 1.0" (optional).
+           And because every version of "b" depends on "f 1.0.0", if "b" and "d" then "x/f ~> 1.0" (optional).
            And because every version of "b" depends on "f 1.0.0", "b" is incompatible with "d".
            So, because "your app" depends on both "b >= 1.0.0" and "d ~> 1.0", version solving failed.\
            """
