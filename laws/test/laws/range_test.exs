@@ -22,6 +22,9 @@ defmodule HexSolver.Constraints.RangeLawsTest do
     cutoff &Enum.reverse/1
     cutoff &HexSolver.Constraint.difference/2
     termination_suffix &HexSolver.Constraints.Version.compare/2, ~LEAN"partial_fixpoint"
+    # Range.compare/2 calls itself on the first range of a union, and the laws
+    # only compare ranges.
+    termination_suffix &HexSolver.Constraints.Range.compare/2, ~LEAN"partial_fixpoint"
 
     prelude "range/prelude"
     postlude "range/postlude"
@@ -134,7 +137,84 @@ defmodule HexSolver.Constraints.RangeLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.difference_range_valid left right requires
       """
+
+    law compare_swap(left, right),
+      requires: range?(left) and range?(right),
+      expects:
+        Range.compare(range(left), range(right)) ==
+          opposite(Range.compare(range(right), range(left))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.compare_swap left right requires
+      """
+
+    law compare_trans(first, second, third),
+      requires: range?(first) and range?(second) and range?(third),
+      expects:
+        not (Range.compare(range(first), range(second)) != :gt and
+               Range.compare(range(second), range(third)) != :gt) or
+          Range.compare(range(first), range(third)) ==
+            if(Range.compare(range(first), range(second)) == :eq,
+              do: Range.compare(range(second), range(third)),
+              else: :lt
+            ),
+      proof: ~LEAN"""
+      exact HexSolverLaws.compare_trans first second third requires
+      """
+
+    law strictly_lower_sound(left, right, low, high),
+      requires: range?(left) and range?(right) and version?(low) and version?(high),
+      expects:
+        not (Range.strictly_lower?(range(left), range(right)) and
+               Range.allows?(range(left), version(low)) and
+               Range.allows?(range(right), version(high))) or
+          Version.compare(version(low), version(high)) == :lt,
+      proof: ~LEAN"""
+      exact HexSolverLaws.strictly_lower_sound left right low high requires
+      """
+
+    law allows_any_symmetric(left, right),
+      requires: range?(left) and range?(right),
+      expects:
+        Range.allows_any?(range(left), range(right)) ==
+          Range.allows_any?(range(right), range(left)),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_any_symmetric left right requires
+      """
+
+    law compare_range_version(left, right),
+      requires: range?(left) and version?(right),
+      expects:
+        Range.compare(range(left), version(right)) ==
+          Range.compare(range(left), range({right, right, true, true})),
+      proof: ~LEAN"""
+      exact HexSolverLaws.compare_range_version left right requires
+      """
+
+    # The clauses with a version return false when the version is an exclusive
+    # bound of the range, as strictly_lower?(< 1.0.0, 1.0.0) does, so they only
+    # imply the result for the range of that single version.
+    law strictly_lower_range_version(left, right),
+      requires: range?(left) and version?(right),
+      expects:
+        not Range.strictly_lower?(range(left), version(right)) or
+          Range.strictly_lower?(range(left), range({right, right, true, true})),
+      proof: ~LEAN"""
+      exact HexSolverLaws.strictly_lower_range_version left right requires
+      """
+
+    law strictly_lower_version_range(left, right),
+      requires: version?(left) and range?(right),
+      expects:
+        not Range.strictly_lower?(version(left), range(right)) or
+          Range.strictly_lower?(range({left, left, true, true}), range(right)),
+      proof: ~LEAN"""
+      exact HexSolverLaws.strictly_lower_version_range left right requires
+      """
   end
+
+  def opposite(:lt), do: :gt
+  def opposite(:eq), do: :eq
+  def opposite(:gt), do: :lt
 
   # Constraint.allows?/2 without the protocol, since Lynx rejects the module
   # cycle Range -> Constraint -> Range that Range.difference/2 adds.
