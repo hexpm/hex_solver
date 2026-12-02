@@ -2,8 +2,7 @@ defmodule HexSolver.Constraints.RangeLawsTest do
   use ExUnit.Case, async: true
   use Lynx.Case
 
-  alias HexSolver.Constraint
-  alias HexSolver.Constraints.{Empty, Range}
+  alias HexSolver.Constraints.{Empty, Range, Union}
 
   laws "range" do
     # The laws build every version and range from their fields, so string
@@ -12,13 +11,16 @@ defmodule HexSolver.Constraints.RangeLawsTest do
     cutoff &Elixir.Version.InvalidVersionError.exception/1
     cutoff &:elixir_erl_pass.no_parens_remote/2
     cutoff &HexSolver.Constraints.Union.intersect/2
-    cutoff &HexSolver.Constraints.Union.allows?/2
     cutoff &Enum.any?/2
     cutoff &Enum.all?/2
     # Range.union/2 builds the result itself when the ranges overlap or touch, or
     # when the range allows the version or has it as a bound; the laws require one
     # of those, and Util.union/1 handles the rest.
     cutoff &HexSolver.Constraints.Util.union/1
+    # Range.difference/2 of a range and a union is never reached.
+    cutoff &Enum.reduce_while/3
+    cutoff &Enum.reverse/1
+    cutoff &HexSolver.Constraint.difference/2
     termination_suffix &HexSolver.Constraints.Version.compare/2, ~LEAN"partial_fixpoint"
 
     prelude "range/prelude"
@@ -27,7 +29,7 @@ defmodule HexSolver.Constraints.RangeLawsTest do
     law intersect_allows(left, right, version),
       requires: range?(left) and range?(right) and version?(version),
       expects:
-        Constraint.allows?(Range.intersect(range(left), range(right)), version(version)) ==
+        member?(Range.intersect(range(left), range(right)), version(version)) ==
           (Range.allows?(range(left), version(version)) and
              Range.allows?(range(right), version(version))),
       proof: ~LEAN"""
@@ -68,7 +70,7 @@ defmodule HexSolver.Constraints.RangeLawsTest do
           (Range.allows_any?(range(left), range(right)) or
              edges_touch?(range(left), range(right))),
       expects:
-        Constraint.allows?(Range.union(range(left), range(right)), version(version)) ==
+        member?(Range.union(range(left), range(right)), version(version)) ==
           (Range.allows?(range(left), version(version)) or
              Range.allows?(range(right), version(version))),
       proof: ~LEAN"""
@@ -80,7 +82,7 @@ defmodule HexSolver.Constraints.RangeLawsTest do
         range?(left) and version?(right) and version?(version) and
           (Range.allows?(range(left), version(right)) or edge?(range(left), version(right))),
       expects:
-        Constraint.allows?(Range.union(range(left), version(right)), version(version)) ==
+        member?(Range.union(range(left), version(right)), version(version)) ==
           (Range.allows?(range(left), version(version)) or
              Version.compare(version(version), version(right)) == :eq),
       proof: ~LEAN"""
@@ -105,7 +107,57 @@ defmodule HexSolver.Constraints.RangeLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.union_version_valid left right requires
       """
+
+    law difference_range_allows(left, right, version),
+      requires: range?(left) and range?(right) and version?(version),
+      expects:
+        member?(Range.difference(range(left), range(right)), version(version)) ==
+          (Range.allows?(range(left), version(version)) and
+             not Range.allows?(range(right), version(version))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.difference_range_allows left right version requires
+      """
+
+    law difference_version_allows(left, right, version),
+      requires: range?(left) and version?(right) and version?(version),
+      expects:
+        member?(Range.difference(range(left), version(right)), version(version)) ==
+          (Range.allows?(range(left), version(version)) and
+             Version.compare(version(version), version(right)) != :eq),
+      proof: ~LEAN"""
+      exact HexSolverLaws.difference_version_allows left right version requires
+      """
+
+    law difference_range_valid(left, right),
+      requires: range?(left) and range?(right),
+      expects: valid_parts?(Range.difference(range(left), range(right))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.difference_range_valid left right requires
+      """
   end
+
+  # Constraint.allows?/2 without the protocol, since Lynx rejects the module
+  # cycle Range -> Constraint -> Range that Range.difference/2 adds.
+  def member?(%Union{ranges: [first, second]}, version),
+    do: part_member?(first, version) or part_member?(second, version)
+
+  def member?(constraint, version), do: part_member?(constraint, version)
+
+  defp part_member?(%Empty{} = empty, version), do: Empty.allows?(empty, version)
+
+  defp part_member?(%Version{} = other, version),
+    do: HexSolver.Constraints.Version.allows?(other, version)
+
+  defp part_member?(%Range{} = range, version), do: Range.allows?(range, version)
+
+  # Every range is valid, and the parts of a union are ordered and disjoint.
+  def valid_parts?(%Union{ranges: [first, second]}),
+    do: valid_part?(first) and valid_part?(second) and Range.strictly_lower?(first, second)
+
+  def valid_parts?(constraint), do: valid_part?(constraint)
+
+  defp valid_part?(%Range{} = range), do: Range.valid?(range)
+  defp valid_part?(_), do: true
 
   def version({major, minor, patch, pre}),
     do: %Version{major: major, minor: minor, patch: patch, pre: pre}

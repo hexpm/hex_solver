@@ -205,7 +205,7 @@ theorem union_range_allows (left right version : Term)
   obtain ⟨w, hw⟩ := version_vs hv
   simp only [hl, hr, bind, Except.bind, any_code, touch_test_code, orElse_ok_boolT, Except.ok.injEq,
     boolT_true_iff] at meet
-  have ca := constraint_allows_code (.range (unionR l r)) w
+  have ca := member_code (.range (unionR l r)) w
   simp only [CM.term, allowsC, union_model l r w lv rv meet] at ca
   simp only [«union_range_allows:ensures/3», hl, hr, hw, bind, Except.bind, union_code l r meet, ca,
     allows_code, orElse_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
@@ -291,25 +291,21 @@ theorem valid_max_code (r : RM) : Range.«valid?/1» r.maxTerm = .ok (boolT (val
   hs_maps
 
 open Elixir.HexSolver.Constraints in
-theorem constraint_min_code (r : RM) (v : VS) :
-    Elixir.HexSolver.Constraint.«allows?/2» r.minTerm v.term = .ok (boolT (allowsR { r with il := true } v)) := by
+theorem member_min_code (r : RM) (v : VS) :
+    «member?/2» r.minTerm v.term = .ok (boolT (allowsR { r with il := true } v)) := by
   have := allows_min_code r v
   obtain ⟨lo, hi, il, ih⟩ := r
   obtain ⟨a, b, c, p⟩ := v
-  simp [Elixir.HexSolver.Constraint.«allows?/2», Elixir.HexSolver.Constraint.«impl_for!/1»,
-    Elixir.HexSolver.Constraint.«impl_for/1», Elixir.HexSolver.Constraint.HexSolver.Constraints.Range.«allows?/2»,
-    Term.getMapKeys]
+  simp [«member?/2», «part_member?/2», Term.getMapKeys]
   exact this
 
 open Elixir.HexSolver.Constraints in
-theorem constraint_max_code (r : RM) (v : VS) :
-    Elixir.HexSolver.Constraint.«allows?/2» r.maxTerm v.term = .ok (boolT (allowsR { r with ih := true } v)) := by
+theorem member_max_code (r : RM) (v : VS) :
+    «member?/2» r.maxTerm v.term = .ok (boolT (allowsR { r with ih := true } v)) := by
   have := allows_max_code r v
   obtain ⟨lo, hi, il, ih⟩ := r
   obtain ⟨a, b, c, p⟩ := v
-  simp [Elixir.HexSolver.Constraint.«allows?/2», Elixir.HexSolver.Constraint.«impl_for!/1»,
-    Elixir.HexSolver.Constraint.«impl_for/1», Elixir.HexSolver.Constraint.HexSolver.Constraints.Range.«allows?/2»,
-    Term.getMapKeys]
+  simp [«member?/2», «part_member?/2», Term.getMapKeys]
   exact this
 
 theorem edge_code (l : RM) (x : VS) :
@@ -382,11 +378,11 @@ open Elixir.HexSolver.Constraints in
 theorem union_version_model (l : RM) (x v : VS) (lv : validR l = true)
     (near : (allowsR l x || (exB (bterm l.lo) x.term || exB (bterm l.hi) x.term)) = true) :
     ∃ t, Range.«union/2» l.term x.term = .ok t ∧
-      Elixir.HexSolver.Constraint.«allows?/2» t v.term = .ok (boolT (allowsR l v || vc v x == .eq)) ∧
+      «member?/2» t v.term = .ok (boolT (allowsR l v || vc v x == .eq)) ∧
       Range.«valid?/1» t = .ok Term.true := by
   rw [union_version_code]
   by_cases a : allowsR l x = true
-  · have ca := constraint_allows_code (.range l) v
+  · have ca := member_code (.range l) v
     simp only [CM.term, allowsC] at ca
     refine ⟨l.term, by simp only [a, ite_true], by rw [ca, version_allowed l x v a], by rw [valid_code, lv]; rfl⟩
   · simp only [a, Bool.false_or] at near
@@ -397,7 +393,7 @@ theorem union_version_model (l : RM) (x v : VS) (lv : validR l = true)
       | none => simp [nil_exB] at m
       | some w =>
         refine ⟨RM.minTerm ⟨some w, hi, il, ih⟩, by simp only [m, ite_true], ?_, by rw [valid_min_code, valid_min _ lv]; rfl⟩
-        rw [constraint_min_code, version_min _ w x v lv (by simpa using a) rfl (exB_vc m)]
+        rw [member_min_code, version_min _ w x v lv (by simpa using a) rfl (exB_vc m)]
     · simp only [m, Bool.false_or] at near
       obtain ⟨lo, hi, il, ih⟩ := l
       cases hi with
@@ -405,7 +401,7 @@ theorem union_version_model (l : RM) (x v : VS) (lv : validR l = true)
       | some w =>
         refine ⟨RM.maxTerm ⟨lo, some w, il, ih⟩, by simp only [m, near, Bool.false_eq_true, ite_true, ite_false], ?_,
           by rw [valid_max_code, valid_max _ lv]; rfl⟩
-        rw [constraint_max_code, version_max _ w x v lv (by simpa using a) rfl (exB_vc near)]
+        rw [member_max_code, version_max _ w x v lv (by simpa using a) rfl (exB_vc near)]
 
 theorem elixir_compare (v x : VS) : Elixir.Version.«compare/2» v.term x.term = .ok (ordAtom (vc v x)) := by
   obtain ⟨a, b, c, p⟩ := v

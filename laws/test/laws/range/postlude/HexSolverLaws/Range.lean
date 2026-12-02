@@ -5,10 +5,6 @@ public import HexSolverLaws.Embed
 public import HexSolverLaws.Versions
 public import Elixir.HexSolver.Constraints.RangeLawsTest
 public import Elixir.HexSolver.Constraints.Range
-public import Elixir.HexSolver.Constraint
-public import Elixir.HexSolver.Constraint.Version
-public import Elixir.HexSolver.Constraint.HexSolver.Constraints.Range
-public import Elixir.HexSolver.Constraint.HexSolver.Constraints.Empty
 public import Elixir.HexSolver.Constraints.Empty
 
 @[expose] public section
@@ -449,31 +445,24 @@ theorem intersect_model (l r : RM) (v : VS) (lv : validR l = true) (rv : validR 
         exact ⟨_, rfl, rfl⟩
 
 open Elixir.HexSolver.Constraints in
-theorem constraint_allows_code (c : CM) (v : VS) :
-    Elixir.HexSolver.Constraint.«allows?/2» c.term v.term = .ok (boolT (allowsC c v)) := by
+theorem part_member_code (c : CM) (v : VS) : «part_member?/2» c.term v.term = .ok (boolT (allowsC c v)) := by
   obtain ⟨a, b, cc, p⟩ := v
   cases c with
-  | empty =>
-    simp [Elixir.HexSolver.Constraint.«allows?/2», Elixir.HexSolver.Constraint.«impl_for!/1»,
-      Elixir.HexSolver.Constraint.«impl_for/1», Elixir.HexSolver.Constraint.HexSolver.Constraints.Empty.«allows?/2»,
-      Empty.«allows?/2», allowsC, Term.getMapKeys]
+  | empty => simp [«part_member?/2», Empty.«allows?/2», allowsC, Term.getMapKeys]
   | ver w =>
     obtain ⟨a', b', c', p'⟩ := w
-    simp [Elixir.HexSolver.Constraint.«allows?/2», Elixir.HexSolver.Constraint.«impl_for!/1»,
-      Elixir.HexSolver.Constraint.«impl_for/1», Elixir.HexSolver.Constraint.Version.«allows?/2»,
-      Version.«allows?/2», allowsC, Term.getMapKeys, version_eq, vc, VS.key]
+    simp [«part_member?/2», Version.«allows?/2», allowsC, Term.getMapKeys, version_eq, vc, VS.key]
     cases tcmp (key a' b' c' p') (key a b cc p) <;> rfl
   | range r =>
     obtain ⟨lo, hi, il, ih⟩ := r
     have := allows_code ⟨lo, hi, il, ih⟩ (a, b, cc, p)
-    simp [Elixir.HexSolver.Constraint.«allows?/2», Elixir.HexSolver.Constraint.«impl_for!/1»,
-      Elixir.HexSolver.Constraint.«impl_for/1», Elixir.HexSolver.Constraint.HexSolver.Constraints.Range.«allows?/2»,
-      allowsC, Term.getMapKeys]
+    simp [«part_member?/2», allowsC, Term.getMapKeys]
     exact this
-  | any =>
-    simp [Elixir.HexSolver.Constraint.«allows?/2», Elixir.HexSolver.Constraint.«impl_for!/1»,
-      Elixir.HexSolver.Constraint.«impl_for/1», Elixir.HexSolver.Constraint.HexSolver.Constraints.Range.«allows?/2»,
-      Range.«allows?/2», Range.«version_compare/2», allowsC, Term.getMapKeys]
+  | any => simp [«part_member?/2», Range.«allows?/2», Range.«version_compare/2», allowsC, Term.getMapKeys]
+
+theorem member_code (c : CM) (v : VS) : «member?/2» c.term v.term = .ok (boolT (allowsC c v)) := by
+  rw [← part_member_code]
+  cases c <;> simp [«member?/2», Term.getMapKeys]
 
 theorem version_vs {v : Term} (h : «version?/1» v = .ok Term.true) :
     ∃ w : VS, «version/1» v = .ok w.term := by
@@ -518,7 +507,7 @@ theorem intersect_allows (left right version : Term)
   obtain ⟨w, hw⟩ := version_vs hv
   obtain ⟨c, hc, ha⟩ := intersect_model l r w lv rv
   simp only [«intersect_allows:ensures/3», hl, hr, hw, bind, Except.bind, intersect_code l r c hc,
-    constraint_allows_code, allows_code, andAlso_ok_boolT, boolT_eq_boolT, ha, beq_self_eq_true]
+    member_code, allows_code, andAlso_ok_boolT, boolT_eq_boolT, ha, beq_self_eq_true]
   rfl
 
 end HexSolverLaws
