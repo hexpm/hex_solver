@@ -224,6 +224,27 @@ defmodule HexSolver.FailureTest do
            """
   end
 
+  test "unsatisfiable requirement from an optional and a required dependency" do
+    Registry.put("a", "1.1.0", [{"d", "< 0.0.0-0"}])
+    Registry.put("b", "3.0.0", [{"d", "< 0.0.0-0", optional: true}, {"a", "~> 1.0"}])
+
+    assert run([{"b", ">= 0.0.0"}]) == """
+           Because every version of "b" depends on "a ~> 1.0" which depends on "d empty", "b" requires "d empty".
+           So, because "d" doesn't exist and "your app" depends on "b >= 0.0.0", version solving failed.\
+           """
+  end
+
+  test "unsatisfiable requirements from required and optional dependencies" do
+    Registry.put("a", "1.0.0", [{"c", "<= 2.5.0"}])
+    Registry.put("c", "1.5.0", [{"a", "< 0.0.0-0"}])
+    Registry.put("c", "2.5.0", [{"a", "< 0.0.0-0", optional: true}])
+
+    assert run([{"a", "1.0.0"}]) == """
+           Because "c < 2.5.0" depends on "a empty" and "c >= 2.5.0" depends on "a empty" (optional), "c" requires "a empty" (optional).
+           So, because "your app" depends on "a 1.0.0" which depends on "c <= 2.5.0", version solving failed.\
+           """
+  end
+
   test "sub dependencies" do
     Registry.put("foo", "1.0.0", [])
     Registry.put("foo", "2.0.0", [])

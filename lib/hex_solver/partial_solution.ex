@@ -2,6 +2,7 @@ defmodule HexSolver.PartialSolution do
   @moduledoc false
 
   alias HexSolver.{Assignment, PackageRange, PartialSolution, Term}
+  alias HexSolver.Constraints.Empty
 
   defstruct assignments: [],
             decisions: %{},
@@ -125,6 +126,15 @@ defmodule HexSolver.PartialSolution do
 
     solution = %{solution | assignments: [assignment | solution.assignments]}
     {assignment, solution}
+  end
+
+  # An optional term without versions only allows the package to be absent
+  defp register(
+         solution,
+         %Assignment{term: %Term{optional: true, package_range: %{constraint: %Empty{}}}} =
+           assignment
+       ) do
+    register(solution, %{assignment | term: Term.absent_term(assignment.term)})
   end
 
   defp register(solution, assignment) do

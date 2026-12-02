@@ -174,7 +174,7 @@ defmodule HexSolver.Term do
     repo == @any_repo
   end
 
-  defp non_empty_term(_term, %Empty{}, _optional, _positive) do
+  defp non_empty_term(_term, %Empty{}, _optional, true) do
     nil
   end
 
