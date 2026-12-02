@@ -13,6 +13,12 @@ defmodule HexSolver.Constraints.RangeLawsTest do
     cutoff &:elixir_erl_pass.no_parens_remote/2
     cutoff &HexSolver.Constraints.Union.intersect/2
     cutoff &HexSolver.Constraints.Union.allows?/2
+    # Range.union/2 builds the result itself when the ranges overlap or touch, or
+    # when the range allows the version or has it as a bound; the laws require one
+    # of those, and Util.union/1 handles the rest.
+    cutoff &HexSolver.Constraints.Util.union/1
+    # Range.allows_any?/2 only reaches Enum.any?/2 for unions.
+    cutoff &Enum.any?/2
     termination_suffix &HexSolver.Constraints.Version.compare/2, ~LEAN"partial_fixpoint"
 
     prelude "range/prelude"
@@ -26,6 +32,50 @@ defmodule HexSolver.Constraints.RangeLawsTest do
              Range.allows?(range(right), version(version))),
       proof: ~LEAN"""
       exact HexSolverLaws.intersect_allows left right version requires
+      """
+
+    law union_range_allows(left, right, version),
+      requires:
+        range?(left) and range?(right) and version?(version) and
+          (Range.allows_any?(range(left), range(right)) or
+             edges_touch?(range(left), range(right))),
+      expects:
+        Constraint.allows?(Range.union(range(left), range(right)), version(version)) ==
+          (Range.allows?(range(left), version(version)) or
+             Range.allows?(range(right), version(version))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_range_allows left right version requires
+      """
+
+    law union_version_allows(left, right, version),
+      requires:
+        range?(left) and version?(right) and version?(version) and
+          (Range.allows?(range(left), version(right)) or edge?(range(left), version(right))),
+      expects:
+        Constraint.allows?(Range.union(range(left), version(right)), version(version)) ==
+          (Range.allows?(range(left), version(version)) or
+             Version.compare(version(version), version(right)) == :eq),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_version_allows left right version requires
+      """
+
+    law union_range_valid(left, right),
+      requires:
+        range?(left) and range?(right) and
+          (Range.allows_any?(range(left), range(right)) or
+             edges_touch?(range(left), range(right))),
+      expects: Range.valid?(Range.union(range(left), range(right))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_range_valid left right requires
+      """
+
+    law union_version_valid(left, right),
+      requires:
+        range?(left) and version?(right) and
+          (Range.allows?(range(left), version(right)) or edge?(range(left), version(right))),
+      expects: Range.valid?(Range.union(range(left), version(right))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_version_valid left right requires
       """
   end
 
@@ -42,6 +92,15 @@ defmodule HexSolver.Constraints.RangeLawsTest do
 
   defp bound(nil), do: nil
   defp bound(version), do: version(version)
+
+  # The private Range.edges_touch?/2.
+  def edges_touch?(left, right) do
+    (left.max != nil and left.max == right.min and (left.include_max or right.include_min)) or
+      (left.min != nil and left.min == right.max and (left.include_min or right.include_max))
+  end
+
+  # Range.union/2 matches the bounds with pinned patterns, which compare exactly.
+  def edge?(range, version), do: range.min === version or range.max === version
 
   def version?({major, minor, patch, pre}),
     do:
