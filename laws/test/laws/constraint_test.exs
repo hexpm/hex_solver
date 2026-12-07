@@ -213,6 +213,19 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.union_pieces_allows pieces version requires
       """
+
+    law intersect_allows_any(left, right, version),
+      requires: constraint?(left) and constraint?(right) and version?(version),
+      ensures:
+        Constraint.allows?(
+          Constraint.intersect(constraint(left), constraint(right)),
+          version(version)
+        ) ==
+          (Constraint.allows?(constraint(left), version(version)) and
+             Constraint.allows?(constraint(right), version(version))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.intersect_allows_any left right version requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a valid canonical
