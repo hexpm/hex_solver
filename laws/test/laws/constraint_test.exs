@@ -204,7 +204,54 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.strictly_lower_version_range left right requires
       """
+
+    law union_pieces_allows(pieces, version),
+      requires: constraint?({:union, pieces}) and version?(version),
+      ensures:
+        Constraint.allows?(constraint({:union, pieces}), version(version)) ==
+          some_allows?(pieces, version(version)),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_pieces_allows pieces version requires
+      """
   end
+
+  # The constraints hex_solver builds: empty, a version, a valid canonical
+  # range, or a union of at least two versions and such ranges. No piece of a
+  # union allows any version, and each piece is strictly lower than the next
+  # and not adjacent to it.
+  def constraint?(:empty), do: true
+  def constraint?({:version, version}), do: version?(version)
+  def constraint?({:range, range}), do: range?(range) and canonical?(range)
+  def constraint?({:union, [_, _ | _] = pieces}), do: pieces?(pieces)
+  def constraint?(_), do: false
+
+  defp pieces?([piece]), do: piece?(piece)
+
+  defp pieces?([piece | [next | _] = rest]),
+    do: piece?(piece) and pieces?(rest) and apart?(constraint(piece), constraint(next))
+
+  defp piece?({:version, version}), do: version?(version)
+
+  defp piece?({:range, {min, max, _, _} = range}),
+    do: range?(range) and canonical?(range) and (min != nil or max != nil)
+
+  defp piece?(_), do: false
+
+  defp apart?(left, right),
+    do: Range.strictly_lower?(left, right) and not Constraint.adjacent?(left, right)
+
+  def constraint(:empty), do: %Empty{}
+  def constraint({:version, version}), do: version(version)
+  def constraint({:range, range}), do: range(range)
+  def constraint({:union, pieces}), do: %Union{ranges: constraints(pieces)}
+
+  def some_allows?([], _version), do: false
+
+  def some_allows?([piece | rest], version),
+    do: Constraint.allows?(constraint(piece), version) or some_allows?(rest, version)
+
+  defp constraints([]), do: []
+  defp constraints([piece | rest]), do: [constraint(piece) | constraints(rest)]
 
   def opposite(:lt), do: :gt
   def opposite(:eq), do: :eq
