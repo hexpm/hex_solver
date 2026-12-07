@@ -132,6 +132,9 @@ defmodule HexSolver.Constraint do
       not allows?(range, version) ->
         range
 
+      range.min == version and range.max == version ->
+        %Empty{}
+
       range.min == version ->
         %{range | include_min: false}
 

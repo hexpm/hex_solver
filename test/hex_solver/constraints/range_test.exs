@@ -417,6 +417,14 @@ defmodule HexSolver.Constraints.RangeTest do
       end
     end
 
+    test "with the version of a single version range" do
+      range = %Range{min: v("1.0.0"), max: v("1.0.0"), include_min: true, include_max: true}
+      assert Constraint.difference(range, v("1.0.0")) == %Empty{}
+
+      range = %Range{include_min: true, include_max: true}
+      refute Constraint.empty?(Constraint.difference(range, v("1.0.0")))
+    end
+
     property "with range" do
       check all versions <- uniq_list_of(version(), length: 4) do
         [version1, version2, version3, version4] =
