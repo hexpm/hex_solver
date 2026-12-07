@@ -38,7 +38,7 @@ defmodule HexSolver.Constraint do
   end
 
   def allows?(%Union{ranges: ranges}, %Elixir.Version{} = version) do
-    any_allows?(ranges, version)
+    Enum.any?(ranges, &allows?(&1, version))
   end
 
   def allows_any?(%Empty{}, constraint), do: empty?(constraint)
@@ -54,7 +54,7 @@ defmodule HexSolver.Constraint do
   end
 
   def allows_any?(%Range{} = range, %Union{ranges: ranges}) do
-    allows_any_of?(range, ranges)
+    Enum.any?(ranges, &allows_any?(range, &1))
   end
 
   def allows_any?(%Union{}, %Empty{}), do: false
@@ -95,7 +95,7 @@ defmodule HexSolver.Constraint do
   end
 
   def allows_all?(%Version{} = version, %Union{ranges: ranges}) do
-    allows_all_of?(version, ranges)
+    Enum.all?(ranges, &allows_all?(version, &1))
   end
 
   def allows_all?(%Range{}, %Empty{}), do: true
@@ -106,7 +106,7 @@ defmodule HexSolver.Constraint do
   end
 
   def allows_all?(%Range{} = range, %Union{ranges: ranges}) do
-    allows_all_of?(range, ranges)
+    Enum.all?(ranges, &allows_all?(range, &1))
   end
 
   def allows_all?(%Union{ranges: left}, %Union{ranges: right}) do
@@ -200,12 +200,28 @@ defmodule HexSolver.Constraint do
   end
 
   def difference(%Range{} = range, %Union{} = union) do
-    {range, ranges} = difference_union_ranges(union.ranges, {range, []})
+    {range, ranges} =
+      Enum.reduce_while(union.ranges, {range, []}, fn union_range, {range, acc} ->
+        cond do
+          Range.strictly_lower?(union_range, range) ->
+            {:cont, {range, acc}}
+
+          Range.strictly_higher?(union_range, range) ->
+            {:halt, {range, acc}}
+
+          true ->
+            case difference(range, union_range) do
+              %Empty{} -> {:halt, {range, %Empty{}}}
+              %Union{ranges: [first, last]} -> {:cont, {last, [first | acc]}}
+              constraint -> {:cont, {constraint, acc}}
+            end
+        end
+      end)
 
     case ranges do
       %Empty{} -> %Empty{}
       [] -> range
-      _ -> %Union{ranges: :lists.reverse([range | ranges])}
+      _ -> %Union{ranges: Enum.reverse([range | ranges])}
     end
   end
 
@@ -340,14 +356,29 @@ defmodule HexSolver.Constraint do
       list == [] ->
         %Empty{}
 
-      any_any?(list) ->
+      Enum.any?(list, &any?/1) ->
         %Range{}
 
       true ->
         list
-        |> sort_constraints([])
-        |> union_sorted([])
-        |> :lists.reverse()
+        |> Enum.sort(&(compare(&1, &2) in [:lt, :eq]))
+        |> Enum.reduce([], fn constraint, acc ->
+          previous = List.first(acc)
+
+          cond do
+            acc == [] ->
+              [constraint]
+
+            not allows_any?(previous, constraint) and
+                not adjacent?(previous, constraint) ->
+              [constraint | acc]
+
+            true ->
+              # Merge this constraint with previous, but only if they touch
+              List.replace_at(acc, 0, union(previous, constraint))
+          end
+        end)
+        |> Enum.reverse()
         |> from_list()
     end
   end
@@ -522,7 +553,7 @@ defmodule HexSolver.Constraint do
 
   def from_list([]), do: %Empty{}
   def from_list([single]), do: Range.normalize(single)
-  def from_list(acc), do: %Union{ranges: normalize_all(acc)}
+  def from_list(acc), do: %Union{ranges: Enum.map(acc, &Range.normalize/1)}
 
   @doc """
   Returns `true` if `left` is immediately next to, but not overlapping, `right`.
@@ -548,21 +579,6 @@ defmodule HexSolver.Constraint do
   def from_bounds(%Elixir.Version{} = lower, nil), do: %Range{min: lower, include_min: true}
   def from_bounds(nil, %Elixir.Version{} = upper), do: %Range{max: upper, include_max: true}
   def from_bounds(nil, nil), do: %Range{}
-
-  defp any_allows?([], _version), do: false
-
-  defp any_allows?([range | ranges], version),
-    do: allows?(range, version) or any_allows?(ranges, version)
-
-  defp allows_any_of?(_constraint, []), do: false
-
-  defp allows_any_of?(constraint, [range | ranges]),
-    do: allows_any?(constraint, range) or allows_any_of?(constraint, ranges)
-
-  defp allows_all_of?(_constraint, []), do: true
-
-  defp allows_all_of?(constraint, [range | ranges]),
-    do: allows_all?(constraint, range) and allows_all_of?(constraint, ranges)
 
   # We can recurse left and right together since they are
   # sorted on minimum version
@@ -595,38 +611,14 @@ defmodule HexSolver.Constraint do
 
   defp do_allows_any?(_lefts, _rights), do: false
 
-  defp difference_union_ranges([], {range, acc}), do: {range, acc}
-
-  defp difference_union_ranges([union_range | union_ranges], {range, acc}) do
-    cond do
-      Range.strictly_lower?(union_range, range) ->
-        difference_union_ranges(union_ranges, {range, acc})
-
-      Range.strictly_higher?(union_range, range) ->
-        {range, acc}
-
-      true ->
-        case difference(range, union_range) do
-          %Empty{} ->
-            {range, %Empty{}}
-
-          %Union{ranges: [first, last]} ->
-            difference_union_ranges(union_ranges, {last, [first | acc]})
-
-          constraint ->
-            difference_union_ranges(union_ranges, {constraint, acc})
-        end
-    end
-  end
-
   defp do_difference(lefts, [], acc) do
     # If there are no more "right" ranges, none of the rest needs to
     # be subtracted and can be added as-is
-    from_list(:lists.reverse(acc) ++ lefts)
+    from_list(Enum.reverse(acc) ++ lefts)
   end
 
   defp do_difference([], _rights, acc) do
-    from_list(:lists.reverse(acc))
+    from_list(Enum.reverse(acc))
   end
 
   defp do_difference([left | lefts], [right | rights], acc) do
@@ -676,18 +668,13 @@ defmodule HexSolver.Constraint do
     end
   end
 
-  defp do_intersect(_lefts, [], acc), do: from_list(:lists.reverse(acc))
-  defp do_intersect([], _rights, acc), do: from_list(:lists.reverse(acc))
+  defp do_intersect(_lefts, [], acc), do: from_list(Enum.reverse(acc))
+  defp do_intersect([], _rights, acc), do: from_list(Enum.reverse(acc))
 
   defp to_ranges(%Empty{}), do: []
   defp to_ranges(%Elixir.Version{} = version), do: [to_range(version)]
   defp to_ranges(%Range{} = range), do: [range]
-  defp to_ranges(%Union{ranges: ranges}), do: to_range_all(ranges)
-
-  defp to_range_all([]), do: []
-
-  defp to_range_all([constraint | constraints]),
-    do: [to_range(constraint) | to_range_all(constraints)]
+  defp to_ranges(%Union{ranges: ranges}), do: Enum.map(ranges, &to_range/1)
 
   defp maybe_to_range(%Elixir.Version{} = version), do: to_range(version)
   defp maybe_to_range(other), do: other
@@ -711,45 +698,11 @@ defmodule HexSolver.Constraint do
     end
   end
 
-  defp normalize_all([]), do: []
-
-  defp normalize_all([constraint | constraints]),
-    do: [Range.normalize(constraint) | normalize_all(constraints)]
-
-  defp flatten([]), do: []
-  defp flatten([%Union{ranges: ranges} | list]), do: ranges ++ flatten(list)
-  defp flatten([%Empty{} | list]), do: flatten(list)
-  defp flatten([other | list]), do: [other | flatten(list)]
-
-  defp any_any?([]), do: false
-  defp any_any?([constraint | constraints]), do: any?(constraint) or any_any?(constraints)
-
-  # Stable insertion sort: each constraint goes after every constraint that
-  # compares lower than or equal to it
-  defp sort_constraints([], sorted), do: sorted
-
-  defp sort_constraints([constraint | constraints], sorted),
-    do: sort_constraints(constraints, insert_sorted(sorted, constraint))
-
-  defp insert_sorted([], constraint), do: [constraint]
-
-  defp insert_sorted([first | rest] = sorted, constraint) do
-    if compare(first, constraint) in [:lt, :eq] do
-      [first | insert_sorted(rest, constraint)]
-    else
-      [constraint | sorted]
-    end
-  end
-
-  defp union_sorted([], acc), do: acc
-  defp union_sorted([constraint | constraints], []), do: union_sorted(constraints, [constraint])
-
-  defp union_sorted([constraint | constraints], [previous | rest] = acc) do
-    if not allows_any?(previous, constraint) and not adjacent?(previous, constraint) do
-      union_sorted(constraints, [constraint | acc])
-    else
-      # Merge this constraint with previous, but only if they touch
-      union_sorted(constraints, [union(previous, constraint) | rest])
-    end
+  defp flatten(list) do
+    Enum.flat_map(list, fn
+      %Union{ranges: ranges} -> ranges
+      %Empty{} -> []
+      other -> [other]
+    end)
   end
 end
