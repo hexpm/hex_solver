@@ -214,6 +214,16 @@ defmodule HexSolver.FailureTest do
            """
   end
 
+  test "dependency cycle through a union requirement" do
+    Registry.put("b", "1.1.0", [{"c", "> 2.5.0"}])
+    Registry.put("c", "3.0.0", [{"b", "~> 1.0.0 or == 1.5.0"}])
+
+    assert run([{"b", "<= 1.5.0 or > 3.0.0"}]) == """
+           Because every version of "b" depends on "c > 2.5.0" which depends on "b ~> 1.0.0 or 1.5.0", "b < 1.0.0 or >= 1.1.0-0 and < 1.5.0 or > 1.5.0" is forbidden.
+           So, because no versions of "b" match "~> 1.0.0 or 1.5.0" and "your app" depends on "b <= 1.5.0 or > 3.0.0", version solving failed.\
+           """
+  end
+
   test "sub dependencies" do
     Registry.put("foo", "1.0.0", [])
     Registry.put("foo", "2.0.0", [])

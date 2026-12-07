@@ -2,7 +2,7 @@ defmodule HexSolver.Constraints.UnionTest do
   use HexSolver.Case, async: true
   use ExUnitProperties
 
-  alias HexSolver.{Constraint, Util}
+  alias HexSolver.{Constraint, Requirement, Util}
   alias HexSolver.Constraints.Union
 
   property "allows?/2" do
@@ -55,6 +55,14 @@ defmodule HexSolver.Constraints.UnionTest do
         union = %Union{ranges: versions}
         assert Constraint.difference(union, version) == union
       end
+    end
+
+    test "with a version split off the end of a range" do
+      left = Requirement.to_constraint!("<= 2.0.0 or == 3.0.0")
+      right = Requirement.to_constraint!("> 1.0.0 and < 2.0.0 or > 2.0.0 and < 2.5.0")
+
+      assert Constraint.difference(left, right) ==
+               Requirement.to_constraint!("<= 1.0.0 or == 2.0.0 or == 3.0.0")
     end
   end
 
