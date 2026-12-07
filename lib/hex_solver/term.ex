@@ -2,7 +2,7 @@ defmodule HexSolver.Term do
   @moduledoc false
 
   alias HexSolver.{Constraint, PackageRange, Term}
-  alias HexSolver.Constraints.{Empty, Util}
+  alias HexSolver.Constraints.Empty
 
   defstruct positive: true,
             package_range: nil,
@@ -166,7 +166,7 @@ defmodule HexSolver.Term do
 
   # The package isn't selected from any repo
   def absent_term(term) do
-    package_range = %{term.package_range | repo: @any_repo, constraint: Util.any()}
+    package_range = %{term.package_range | repo: @any_repo, constraint: Constraint.any()}
     %Term{package_range: package_range, positive: false}
   end
 

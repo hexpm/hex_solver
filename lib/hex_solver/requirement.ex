@@ -2,7 +2,7 @@ defmodule HexSolver.Requirement do
   @moduledoc false
 
   alias HexSolver.{Constraint, UnsatisfiableRequirementError}
-  alias HexSolver.Constraints.{Empty, Range, Util}
+  alias HexSolver.Constraints.{Empty, Range}
   alias HexSolver.Requirement.Parser
 
   def to_constraint(string) when is_binary(string) do
@@ -51,7 +51,7 @@ defmodule HexSolver.Requirement do
           {constraints, [{left, right} | disjoint]}
       end)
 
-    case {Util.union(constraints), disjoint} do
+    case {Constraint.union(constraints), disjoint} do
       {%Empty{}, [{left, right} | _]} -> throw({__MODULE__, :unsatisfiable, left, right})
       {union, _disjoint} -> union
     end

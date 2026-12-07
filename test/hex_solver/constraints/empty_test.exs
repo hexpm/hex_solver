@@ -6,15 +6,15 @@ defmodule HexSolver.Constraints.EmptyTest do
   alias HexSolver.Constraints.Empty
 
   test "any?/1" do
-    refute Empty.any?(%Empty{})
+    refute Constraint.any?(%Empty{})
   end
 
   test "empty?/1" do
-    assert Empty.empty?(%Empty{})
+    assert Constraint.empty?(%Empty{})
   end
 
   test "to_string/1" do
-    assert Empty.to_string(%Empty{}) == "empty"
+    assert Constraint.to_string(%Empty{}) == "empty"
   end
 
   test "to_requirement/1" do
@@ -27,37 +27,37 @@ defmodule HexSolver.Constraints.EmptyTest do
 
   property "allows?/2" do
     check all version <- version() do
-      refute Empty.allows?(%Empty{}, version)
+      refute Constraint.allows?(%Empty{}, version)
     end
   end
 
   property "allows_any?/2" do
     check all constraint <- constraint() do
-      assert Empty.allows_any?(%Empty{}, constraint) == Constraint.empty?(constraint)
+      assert Constraint.allows_any?(%Empty{}, constraint) == Constraint.empty?(constraint)
     end
   end
 
   property "allows_all?/2" do
     check all constraint <- constraint() do
-      assert Empty.allows_all?(%Empty{}, constraint) == Constraint.empty?(constraint)
+      assert Constraint.allows_all?(%Empty{}, constraint) == Constraint.empty?(constraint)
     end
   end
 
   property "difference/2" do
     check all constraint <- constraint() do
-      assert Empty.difference(%Empty{}, constraint) == %Empty{}
+      assert Constraint.difference(%Empty{}, constraint) == %Empty{}
     end
   end
 
   property "intersect/2" do
     check all constraint <- constraint() do
-      assert Empty.intersect(%Empty{}, constraint) == %Empty{}
+      assert Constraint.intersect(%Empty{}, constraint) == %Empty{}
     end
   end
 
   property "union/2" do
     check all constraint <- constraint() do
-      assert Empty.union(%Empty{}, constraint) == constraint
+      assert Constraint.union(%Empty{}, constraint) == constraint
     end
   end
 
@@ -65,7 +65,7 @@ defmodule HexSolver.Constraints.EmptyTest do
     check all constraint <- constraint(),
               max_runs: 10 do
       assert_raise FunctionClauseError, fn ->
-        Empty.compare(%Empty{}, constraint)
+        Constraint.compare(%Empty{}, constraint)
       end
     end
   end

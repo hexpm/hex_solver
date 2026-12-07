@@ -9,7 +9,7 @@ defmodule HexSolver.Constraints.UnionTest do
     check all union <- union(),
               version <- version() do
       assert Enum.any?(union.ranges, &Constraint.allows_any?(&1, version)) ==
-               Union.allows?(union, version)
+               Constraint.allows?(union, version)
     end
   end
 
@@ -17,7 +17,7 @@ defmodule HexSolver.Constraints.UnionTest do
     check all union <- union(),
               constraint <- constraint() do
       assert Enum.any?(union.ranges, &Constraint.allows_any?(&1, constraint)) ==
-               Union.allows_any?(union, constraint)
+               Constraint.allows_any?(union, constraint)
     end
   end
 
@@ -25,7 +25,7 @@ defmodule HexSolver.Constraints.UnionTest do
     check all union <- union(),
               constraint <- constraint() do
       if Enum.all?(union.ranges, &Constraint.allows_all?(&1, constraint)) do
-        assert Union.allows_all?(union, constraint)
+        assert Constraint.allows_all?(union, constraint)
       end
     end
   end
@@ -60,7 +60,7 @@ defmodule HexSolver.Constraints.UnionTest do
 
   property "to_string/1" do
     check all union <- union() do
-      assert is_binary(Union.to_string(union))
+      assert is_binary(Constraint.to_string(union))
     end
   end
 

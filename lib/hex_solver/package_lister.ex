@@ -2,7 +2,7 @@ defmodule HexSolver.PackageLister do
   @moduledoc false
 
   alias HexSolver.{Constraint, Incompatibility, PackageLister, PackageRange, Term}
-  alias HexSolver.Constraints.{Range, Version}
+  alias HexSolver.Constraints.Range
 
   defstruct registry: nil,
             root_dependencies: [],
@@ -66,7 +66,7 @@ defmodule HexSolver.PackageLister do
           case versions do
             {:ok, versions} ->
               allowed = Enum.filter(versions, &Constraint.allows?(constraint, &1))
-              {:ok, length(allowed), List.first(Enum.sort(allowed, &Version.prioritize/2))}
+              {:ok, length(allowed), List.first(Enum.sort(allowed, &Constraint.prioritize/2))}
 
             :error ->
               :error
