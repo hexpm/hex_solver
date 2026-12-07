@@ -519,6 +519,20 @@ defmodule HexSolver.Constraints.RangeTest do
                }
       end
     end
+
+    test "with adjacent union ranges" do
+      range = %Range{min: v("0.0.0"), max: v("3.0.0"), include_min: true, include_max: true}
+
+      union = %Union{
+        ranges: [
+          %Range{min: v("1.0.0"), max: v("2.0.0"), include_min: true},
+          %Range{min: v("2.0.0"), max: v("3.0.0"), include_min: true, include_max: true}
+        ]
+      }
+
+      assert Constraint.difference(range, union) ==
+               %Range{min: v("0.0.0"), max: v("1.0.0"), include_min: true}
+    end
   end
 
   describe "intersect/2" do

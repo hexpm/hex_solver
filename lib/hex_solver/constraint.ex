@@ -214,17 +214,17 @@ defmodule HexSolver.Constraint do
 
           true ->
             case difference(range, union_range) do
-              %Empty{} -> {:halt, {range, %Empty{}}}
+              %Empty{} -> {:halt, {%Empty{}, acc}}
               %Union{ranges: [first, last]} -> {:cont, {last, [first | acc]}}
               constraint -> {:cont, {constraint, acc}}
             end
         end
       end)
 
-    case ranges do
-      %Empty{} -> %Empty{}
-      [] -> range
-      _ -> %Union{ranges: Enum.reverse([range | ranges])}
+    case {range, ranges} do
+      {%Empty{}, ranges} -> from_list(Enum.reverse(ranges))
+      {range, []} -> range
+      {range, ranges} -> %Union{ranges: Enum.reverse([range | ranges])}
     end
   end
 
