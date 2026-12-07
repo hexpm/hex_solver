@@ -276,7 +276,11 @@ theorem normalize_code (r : RM) (rc : canonR r = true) (lp : bok r.lo) (hp : bok
     simp only [bterm, normR] <;>
     try rfl
   rename_i a b
-  rw [ver_exact a b lp hp, guard_ok_boolT]
+  have ne : Erlang.erlang.«/=/2» b.term (.atom "nil") = .ok Term.true := by
+    simp [Erlang.erlang.«/=/2»]
+    try (rw [Term.compare_step]; simp [Term.Compare.compareStep])
+  rw [ver_exact a b lp hp]
+  simp only [ne]
   cases vc a b == .eq <;> rfl
 
 /-- Term equality of two bounds. -/

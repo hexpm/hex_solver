@@ -26,7 +26,8 @@ def diffP : CM → CM → DM
   | .range l, .range r => (diffR l r).getD (.one .empty)
   | .range l, .ver x =>
     if allowsR l x then
-      if oeqB l.lo (some x) then .one (.range { l with il := false })
+      if singleR l then .one .empty
+      else if oeqB l.lo (some x) then .one (.range { l with il := false })
       else if oeqB l.hi (some x) then .one (.range { l with ih := false })
       else .two (.range { l with hi := some x, ih := false }) (.range { l with lo := some x, il := false })
     else .one (.range l)
@@ -59,13 +60,13 @@ theorem diff_piece_code (D D' : Dispatcher) (hD : D.inner = some D') (x u : CM) 
   · rename_i l y
     rw [diff_version_code D D' hD l y]
     simp only [diffP]
-    split <;> (try split) <;> (try split) <;> rfl
+    split <;> (try split) <;> (try split) <;> (try split) <;> rfl
   · rename_i l r
     obtain ⟨d, hd⟩ := diff_some l r
     rw [diff_code D D' hD l r d hd]
     simp [diffP, hd]
 
-theorem diffP_model (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true) (v : VS) :
+theorem diffP_model (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true) (ax : AccOK x) (v : VS) :
     allowsD (diffP x u) v = (allowsC x v && !allowsC u v) := by
   cases x <;> simp [isPiece] at hx <;> cases u <;> simp [isPiece] at hu
   · rename_i w y
@@ -87,6 +88,10 @@ theorem diffP_model (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true) (
     simp only [diffP, allowsC, comm]
     by_cases a : allowsR l y = true
     · simp only [a, ite_true]
+      by_cases s : singleR l = true
+      · simp only [s, ite_true, allowsD, allowsC]
+        exact (minus_single l y v ax.1 s a).symm
+      simp only [s, Bool.false_eq_true, ite_false]
       by_cases m : oeqB l.lo (some y) = true
       · obtain ⟨lo, hi, il, ih⟩ := l
         cases lo with
@@ -302,7 +307,9 @@ theorem diffP_shape (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true) :
   · split
     · split
       · rfl
-      · split <;> rfl
+      · split
+        · rfl
+        · split <;> rfl
     · rfl
   · rename_i l r
     obtain ⟨d, hd⟩ := diff_some l r
@@ -471,7 +478,7 @@ theorem step_facts (x : CM) (r : RM) (hx : PieceG x) (gr : goodR r) : StepFacts 
   · simp only [h2, ite_true, StepFacts]
     exact slowerC_toR' x (.range r) hx.1 rfl h2
   simp only [h2, Bool.false_eq_true, ite_false]
-  have model := diffP_model x (.range r) hx.1 rfl
+  have model := diffP_model x (.range r) hx.1 rfl hx.2.1
   have gx := pieceG_good hx
   obtain ⟨px, ax, vx⟩ := hx
   cases x with
@@ -686,37 +693,35 @@ theorem do_difference_spec : ∀ (k : Nat) (L : List CM) (R : List RM) (acc : Li
 /-! ### A range minus a union -/
 
 /-- The reduction of `difference/2` on a range and a union: the current part,
-and the parts below it, or `none` once a part is covered. -/
-def rwRun : List CM → CM → List CM → CM × Option (List CM)
-  | [], x, acc => (x, some acc)
+which is empty once a part is covered, and the parts below it. -/
+def rwRun : List CM → CM → List CM → CM × List CM
+  | [], x, acc => (x, acc)
   | u :: us, x, acc =>
     if slowerC u x then rwRun us x acc
-    else if slowerC x u then (x, some acc)
+    else if slowerC x u then (x, acc)
     else match diffP x u with
       | .two f l => rwRun us l (f :: acc)
-      | .one .empty => (x, none)
+      | .one .empty => (.empty, acc)
       | .one c => rwRun us c acc
 
 /-- The accumulator of the reduction as a term. -/
-@[reducible] def rwTerm (st : CM × Option (List CM)) : Term :=
-  .tuple #[st.1.term, match st.2 with
-    | none => CM.empty.term
-    | some acc => Term.list (acc.map CM.term)]
+@[reducible] def rwTerm (st : CM × List CM) : Term :=
+  .tuple #[st.1.term, Term.list (st.2.map CM.term)]
 
 /-- The constraint `difference/2` builds from the reduction. -/
-def rwFinal : CM × Option (List CM) → GM
-  | (_, none) => .one .empty
-  | (x, some []) => .one x
-  | (x, some acc) => .union (x :: acc).reverse
+def rwFinal : CM × List CM → GM
+  | (.empty, acc) => fromL acc.reverse
+  | (x, []) => .one x
+  | (x, acc) => .union (x :: acc).reverse
 
 /-- One step of the reduction. -/
 def rwStep (u x : CM) (acc : List CM) : Term :=
-  if slowerC u x then .tuple #[.atom "cont", rwTerm (x, some acc)]
-  else if slowerC x u then .tuple #[.atom "halt", rwTerm (x, some acc)]
+  if slowerC u x then .tuple #[.atom "cont", rwTerm (x, acc)]
+  else if slowerC x u then .tuple #[.atom "halt", rwTerm (x, acc)]
   else match diffP x u with
-    | .two f l => .tuple #[.atom "cont", rwTerm (l, some (f :: acc))]
-    | .one .empty => .tuple #[.atom "halt", rwTerm (x, none)]
-    | .one c => .tuple #[.atom "cont", rwTerm (c, some acc)]
+    | .two f l => .tuple #[.atom "cont", rwTerm (l, f :: acc)]
+    | .one .empty => .tuple #[.atom "halt", rwTerm (.empty, acc)]
+    | .one c => .tuple #[.atom "cont", rwTerm (c, acc)]
 
 theorem piece_cases {c : CM} (h : isPiece c = true) : (∃ x, c = .ver x) ∨ (∃ r, c = .range r) := by
   cases c <;> simp [isPiece] at h
@@ -764,7 +769,7 @@ theorem rw_piece (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true) :
 
 theorem list_reduce_code (n : Nat) : ∀ (ps : List CM) (x : CM) (acc : List CM), (∀ p ∈ ps, isPiece p = true) →
     isPiece x = true → ∃ tag, Elixir.Enumerable.List.«reduce/3» (DT (n + 2)) (Term.list (ps.map CM.term))
-      (.tuple #[.atom "cont", rwTerm (x, some acc)])
+      (.tuple #[.atom "cont", rwTerm (x, acc)])
       (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 2 #[]) =
         .ok (.tuple #[tag, rwTerm (rwRun ps x acc)])
   | [], x, acc, _, _ => ⟨.atom "done", by simp [Elixir.Enumerable.List.«reduce/3», rwRun]⟩
@@ -799,7 +804,7 @@ theorem impl_for_list (l : List Term) :
 
 theorem reduce_while_code (n : Nat) (ps : List CM) (x : CM) (hps : ∀ p ∈ ps, isPiece p = true)
     (hx : isPiece x = true) :
-    Elixir.Enum.«reduce_while/3» (DT (n + 2)) (Term.list (ps.map CM.term)) (rwTerm (x, some []))
+    Elixir.Enum.«reduce_while/3» (DT (n + 2)) (Term.list (ps.map CM.term)) (rwTerm (x, []))
       (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 2 #[]) =
         .ok (rwTerm (rwRun ps x [])) := by
   obtain ⟨tag, h⟩ := list_reduce_code n ps x [] hps hx
@@ -808,8 +813,8 @@ theorem reduce_while_code (n : Nat) (ps : List CM) (x : CM) (hps : ∀ p ∈ ps,
 
 set_option maxHeartbeats 1000000 in
 open Elixir.HexSolver in
-theorem diff_range_union_code (D D' : Dispatcher) (hD : D.inner = some D') (l : RM) (ps : List CM)
-    (x : CM) (acc : Option (List CM))
+theorem diff_range_union_code (D D' : Dispatcher) (hD : D.inner = some D') (n : Nat) (hn : D' = DT n) (l : RM)
+    (ps : List CM) (x : CM) (acc : List CM) (ok : ∀ c ∈ acc, AccOK c)
     (h : Elixir.Enum.«reduce_while/3» D' (Term.list (ps.map CM.term)) (.tuple #[l.term, .nil])
       (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 2 #[]) = .ok (rwTerm (x, acc))) :
     Constraint.«difference/2» D l.term (unionL ps) = .ok (rwFinal (x, acc)).term := by
@@ -819,13 +824,32 @@ theorem diff_range_union_code (D D' : Dispatcher) (hD : D.inner = some D') (l : 
   rw [Constraint.«difference/2».eq_def]
   hs_maps
   simp [h]
-  match acc with
-  | none => simp [rwFinal]
-  | some [] => simp [rwFinal]
-  | some (a :: rest) =>
-    have := reverse_list D' ((x :: a :: rest).map CM.term)
-    simp only [List.map_cons] at this
-    simp [this, rwFinal]
+  cases x with
+  | empty =>
+    have fl := from_list_code n acc.reverse (fun c hc => ok c (List.mem_reverse.mp hc))
+    rw [List.map_reverse, ← hn] at fl
+    simp [reverse_list, fl, rwFinal]
+  | ver w =>
+    match acc with
+    | [] => simp [rwFinal]
+    | a :: rest =>
+      have := reverse_list D' ((CM.ver w :: a :: rest).map CM.term)
+      simp only [List.map_cons] at this
+      simp [this, rwFinal]
+  | range r =>
+    match acc with
+    | [] => simp [rwFinal]
+    | a :: rest =>
+      have := reverse_list D' ((CM.range r :: a :: rest).map CM.term)
+      simp only [List.map_cons] at this
+      simp [this, rwFinal]
+  | any =>
+    match acc with
+    | [] => simp [rwFinal]
+    | a :: rest =>
+      have := reverse_list D' ((CM.any :: a :: rest).map CM.term)
+      simp only [List.map_cons] at this
+      simp [this, rwFinal]
 
 theorem slowerC_disjoint (p q : CM) (hp : isPiece p = true) (hq : isPiece q = true) (h : slowerC p q = true)
     (v : VS) : (allowsC p v && allowsC q v) = false := by
@@ -844,27 +868,6 @@ theorem below_list (w : RM) (rest : List RM) (h : SortedR (w :: rest)) (valid : 
   have hi := below_high w v (valid w List.mem_cons_self) lo
   simp [allowsR, lo, chain_below w rest h (fun s hs => valid s (List.mem_cons_of_mem _ hs)) v hi]
 
-theorem alower_chain (a w1 w2 : RM) (h : alower a w1 = true) (wv : validR w1 = true) (s : slower w1 w2 = true) :
-    alower a w2 = true := by
-  obtain ⟨lo, hi, il, ih⟩ := a
-  obtain ⟨lo1, hi1, il1, ih1⟩ := w1
-  obtain ⟨lo2, hi2, il2, ih2⟩ := w2
-  hs_keys (okeys lo ++ okeys lo1 ++ okeys hi1 ++ okeys lo2)
-  revert h wv s
-  cases lo <;> cases lo1 <;> cases hi1 <;> cases lo2 <;> cases il <;> cases il1 <;> cases ih1 <;> cases il2 <;>
-    (try simp only [alower, validR, slower]) <;> hs_rank <;> intro h wv s <;> hs_omega
-
-theorem gap_chain (a : RM) : ∀ (u : CM) (rest : List CM), (∀ p ∈ u :: rest, PieceOK p) → ChainA (u :: rest) →
-    alower a (toR u) = true → ∀ p ∈ u :: rest, alower a (toR p) = true
-  | u, [], _, _, h, p, hp => by simp at hp; subst hp; exact h
-  | u, u1 :: rest, oks, ⟨⟨s, _⟩, chain⟩, h, p, hp => by
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact h
-    · have ou := oks u List.mem_cons_self
-      have o1 := oks u1 (by simp)
-      have h1 := alower_chain a (toR u) (toR u1) h (good_toR u ou).1 (slowerC_toR u u1 ou o1 s)
-      exact gap_chain a u1 rest (fun q hq => oks q (List.mem_cons_of_mem _ hq)) chain h1 p hp
-
 theorem diffR_two (l r : RM) (f a : CM) (h : diffR l r = some (.two f a)) :
     beforeR l r = some (some f) ∧ afterR l r = some (some a) := by
   unfold diffR at h
@@ -876,54 +879,6 @@ theorem diffR_two (l r : RM) (f a : CM) (h : diffR l r = some (.two f a)) :
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨hb, ha⟩
   · simp at h
-
-/-- The part above `u` starts where `u` ends, so it is lower than any range
-strictly above and not adjacent to `u`. -/
-theorem after_gap (x u f l : CM) (hx : isPiece x = true) (hu : isPiece u = true) (h : diffP x u = .two f l)
-    (w : RM) (s : slower (toR u) w = true) (na : adjR (toR u) w = false) : alower (toR l) w = true := by
-  cases x <;> simp [isPiece] at hx <;> cases u <;> simp [isPiece] at hu
-  · simp only [diffP] at h; split at h <;> simp at h
-  · simp only [diffP] at h; split at h <;> simp at h
-  · rename_i lr y
-    simp only [diffP] at h
-    split at h
-    · split at h
-      · simp at h
-      · split at h
-        · simp at h
-        · simp only [DM.two.injEq] at h
-          obtain ⟨-, rfl⟩ := h
-          obtain ⟨lo, hi, il, ih⟩ := w
-          simp only [toR, pointR] at s na ⊢
-          hs_keys (okeys lo ++ [y.key])
-          revert s na
-          cases lo <;> cases il <;> (try simp only [slower, adjR, oeqB, alower]) <;> hs_rank <;>
-            intro s na <;> hs_omega
-    · simp at h
-  · rename_i lr r
-    obtain ⟨d, hd⟩ := diff_some lr r
-    simp only [diffP, hd, Option.getD_some] at h
-    subst h
-    obtain ⟨-, ha⟩ := diffR_two lr r f l hd
-    obtain ⟨z, hz, sh⟩ := after_shape lr r l ha
-    obtain ⟨lo', hi', il', ih'⟩ := r
-    simp only at hz
-    subst hz
-    obtain ⟨lo, hi, il, ih⟩ := w
-    simp only [toR] at s na
-    rcases sh with ⟨x, rfl, e, hih⟩ | ⟨rfl, -⟩
-    · simp only at hih
-      subst hih
-      simp only [toR, pointR]
-      hs_keys (okeys lo ++ [x.key, z.key])
-      revert s na e
-      cases lo <;> cases il <;> (try simp only [slower, adjR, oeqB, alower]) <;> hs_rank <;>
-        intro s na e <;> hs_omega
-    · simp only [toR]
-      hs_keys (okeys lo ++ [z.key])
-      revert s na
-      cases lo <;> cases il <;> cases ih' <;> (try simp only [slower, adjR, oeqB, alower]) <;> hs_rank <;>
-        intro s na <;> hs_omega
 
 theorem two_first_below (x u f l : CM) (hx : isPiece x = true) (hu : isPiece u = true)
     (h : diffP x u = .two f l) (v : VS) (hf : allowsC f v = true) : lowOK (toR u).lo (toR u).il v = false := by
@@ -937,17 +892,19 @@ theorem two_first_below (x u f l : CM) (hx : isPiece x = true) (hu : isPiece u =
       · simp at h
       · split at h
         · simp at h
-        · simp only [DM.two.injEq] at h
-          obtain ⟨rfl, -⟩ := h
-          simp only [allowsC, allowsR, Bool.and_eq_true] at hf
-          have hv := hf.2
-          simp only [toR, pointR]
-          hs_keys [y.key, v.key]
-          revert hv
-          simp only [highOK, lowOK]
-          hs_rank
-          intro hv
-          hs_omega
+        · split at h
+          · simp at h
+          · simp only [DM.two.injEq] at h
+            obtain ⟨rfl, -⟩ := h
+            simp only [allowsC, allowsR, Bool.and_eq_true] at hf
+            have hv := hf.2
+            simp only [toR, pointR]
+            hs_keys [y.key, v.key]
+            revert hv
+            simp only [highOK, lowOK]
+            hs_rank
+            intro hv
+            hs_omega
     · simp at h
   · rename_i lr r
     obtain ⟨d, hd⟩ := diff_some lr r
@@ -960,135 +917,6 @@ theorem two_first_below (x u f l : CM) (hx : isPiece x = true) (hu : isPiece u =
     cases e : lowOK r.lo r.il v
     · rfl
     · rw [e] at this; simp at this
-
-theorem point_alower (w : VS) (t : RM) (h : alower (pointR w) t = true) : lowOK t.lo t.il w = false := by
-  obtain ⟨lo, hi, il, ih⟩ := t
-  hs_keys (okeys lo ++ [w.key])
-  revert h
-  cases lo <;> cases il <;> (try simp only [pointR, alower, lowOK]) <;> hs_rank <;> intro h <;> hs_omega
-
-theorem before_low (l r : RM) (b : CM) (h : beforeR l r = some (some b)) :
-    (toR b).lo = l.lo ∧ (toR b).il = l.il := by
-  unfold beforeR at h
-  split at h
-  · split at h
-    · obtain ⟨lo, hi, il, ih⟩ := l
-      cases lo with
-      | none => simp at h
-      | some a =>
-        simp only at h
-        split at h
-        · rename_i flags
-          simp only [Option.some.injEq] at h
-          subst h
-          simp only [Bool.and_eq_true] at flags
-          simp [toR, pointR, flags.1]
-        · simp at h
-    · simp only [Option.some.injEq] at h
-      subst h
-      simp [toR]
-  · simp at h
-
-theorem before_exists (l r : RM) (al : alower l r = true) : ∃ b, beforeR l r = some (some b) := by
-  obtain ⟨b, hb⟩ := before_some l r
-  cases b with
-  | some b => exact ⟨b, hb⟩
-  | none =>
-    simp only [beforeR, al, ite_true] at hb
-    split at hb
-    · split at hb
-      · split at hb <;> simp at hb
-      · simp at hb
-    · simp at hb
-
-theorem alower_congr (a b w : RM) (h1 : a.lo = b.lo) (h2 : a.il = b.il) : alower a w = alower b w := by
-  obtain ⟨lo, hi, il, ih⟩ := a
-  obtain ⟨lo', hi', il', ih'⟩ := b
-  simp only at h1 h2
-  subst h1 h2
-  rfl
-
-theorem diffR_anyR (l r : RM) (an : anyR l r = true) :
-    diffR l r = (match beforeR l r, afterR l r with
-      | some b, some a => some (joinD b a)
-      | _, _ => none) := by
-  unfold diffR
-  simp only [an, ite_true]
-  rfl
-
-theorem diffP_nonempty (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true)
-    (al : alower (toR x) (toR u) = true) : diffP x u ≠ .one .empty := by
-  cases x <;> simp [isPiece] at hx <;> cases u <;> simp [isPiece] at hu
-  · rename_i w y
-    have lo := point_alower w (toR (.ver y)) al
-    have : allowsC (.ver y) w = false := by rw [← allows_toR' _ rfl]; simp [allowsR, lo]
-    simp [diffP, this]
-  · rename_i w r
-    have lo := point_alower w (toR (.range r)) al
-    have : allowsC (.range r) w = false := by rw [← allows_toR' _ rfl]; simp [allowsR, lo]
-    simp [diffP, this]
-  · simp only [diffP]
-    split
-    · split
-      · simp
-      · split <;> simp
-    · simp
-  · rename_i l r
-    simp only [diffP]
-    by_cases an : anyR l r = true
-    · obtain ⟨b, hb⟩ := before_exists l r al
-      obtain ⟨a, ha⟩ := after_some l r
-      rw [diffR_anyR l r an, hb, ha]
-      have nb : b ≠ .empty := by
-        obtain ⟨y, -, (⟨x, rfl, -⟩ | ⟨rfl, -⟩)⟩ := before_shape l r b hb <;> simp
-      cases a <;> simp [joinD, nb]
-    · simp [diffR, an]
-
-theorem oeq_alower (l : RM) (y : VS) (h : oeqB l.lo (some y) = true) : alower l (pointR y) = false := by
-  obtain ⟨lo, hi, il, ih⟩ := l
-  cases lo with
-  | none => simp [oeqB] at h
-  | some a =>
-    simp only [oeqB, beq_iff_eq] at h
-    simp [alower, pointR, h]
-
-theorem one_lower (x u c : CM) (hx : isPiece x = true) (hu : isPiece u = true)
-    (al : alower (toR x) (toR u) = true) (h : diffP x u = .one c) (ne : c ≠ .empty) :
-    (toR c).lo = (toR x).lo ∧ (toR c).il = (toR x).il := by
-  cases x <;> simp [isPiece] at hx <;> cases u <;> simp [isPiece] at hu
-  · simp only [diffP] at h
-    split at h
-    · simp only [DM.one.injEq] at h; subst h; exact absurd rfl ne
-    · simp only [DM.one.injEq] at h; subst h; simp
-  · simp only [diffP] at h
-    split at h
-    · simp only [DM.one.injEq] at h; subst h; exact absurd rfl ne
-    · simp only [DM.one.injEq] at h; subst h; simp
-  · rename_i l y
-    simp only [diffP] at h
-    split at h
-    · split at h
-      · rename_i m
-        simp [toR, oeq_alower l y m] at al
-      · split at h
-        · simp only [DM.one.injEq] at h; subst h; simp [toR]
-        · simp at h
-    · simp only [DM.one.injEq] at h; subst h; simp [toR]
-  · rename_i l r
-    simp only [diffP] at h
-    by_cases an : anyR l r = true
-    · obtain ⟨b, hb⟩ := before_exists l r al
-      obtain ⟨a, ha⟩ := after_some l r
-      rw [diffR_anyR l r an, hb, ha] at h
-      cases a <;> simp [joinD] at h
-      subst h
-      exact before_low l r b hb
-    · simp [diffR, an] at h
-      subst h
-      simp [toR]
-
-/-- Every range of the list starts above the minimum of the part. -/
-def Gap (x : CM) (us : List CM) : Prop := ∀ u ∈ us, alower (toR x) (toR u) = true
 
 theorem pieceOK_isPiece {c : CM} (h : PieceOK c) : isPiece c = true := by
   cases c <;> first | rfl | exact h.elim
@@ -1114,44 +942,165 @@ theorem chain_tail {u : CM} {us : List CM} (h : ChainA (u :: us)) : ChainA us :=
   | nil => trivial
   | cons => exact h.2
 
+theorem valid_minOff (l : RM) (y : VS) (lv : validR l = true) (s : singleR l = false)
+    (m : oeqB l.lo (some y) = true) : validR { l with il := false } = true := by
+  obtain ⟨lo, hi, il, ih⟩ := l
+  cases lo with
+  | none => simp [oeqB] at m
+  | some w =>
+    hs_keys (okeys hi ++ [w.key, y.key])
+    revert lv s m
+    cases hi <;> cases il <;> cases ih <;> (try simp only [validR, singleR, oeqB]) <;> hs_rank <;> intro lv s m <;>
+      hs_omega
+
+theorem valid_maxOff (l : RM) (y : VS) (lv : validR l = true) (s : singleR l = false)
+    (n : oeqB l.hi (some y) = true) : validR { l with ih := false } = true := by
+  obtain ⟨lo, hi, il, ih⟩ := l
+  cases hi with
+  | none => simp [oeqB] at n
+  | some w =>
+    hs_keys (okeys lo ++ [w.key, y.key])
+    revert lv s n
+    cases lo <;> cases il <;> cases ih <;> (try simp only [validR, singleR, oeqB]) <;> hs_rank <;> intro lv s n <;>
+      hs_omega
+
+theorem valid_below (l : RM) (y : VS) (a : allowsR l y = true) (m : oeqB l.lo (some y) = false) :
+    validR { l with hi := some y, ih := false } = true := by
+  obtain ⟨lo, hi, il, ih⟩ := l
+  hs_keys (okeys lo ++ [y.key])
+  revert a m
+  cases lo <;> cases il <;> (try simp only [validR, allowsR, lowOK, oeqB]) <;> hs_rank <;> intro a m <;> hs_omega
+
+theorem valid_above (l : RM) (y : VS) (a : allowsR l y = true) (n : oeqB l.hi (some y) = false) :
+    validR { l with lo := some y, il := false } = true := by
+  obtain ⟨lo, hi, il, ih⟩ := l
+  hs_keys (okeys hi ++ [y.key])
+  revert a n
+  cases hi <;> cases ih <;> (try simp only [validR, allowsR, highOK, oeqB, Bool.and_true]) <;>
+    hs_rank <;> intro a n <;> hs_omega
+
+/-- The parts `difference/2` makes of a piece are pieces. -/
+theorem diffP_parts (x u : CM) (hx : PieceG x) (hu : PieceOK u) :
+    (∀ f l, diffP x u = .two f l → PieceG f ∧ PieceG l) ∧
+      (∀ c, diffP x u = .one c → c ≠ .empty → PieceG c) := by
+  obtain ⟨px, ax, vx⟩ := hx
+  cases x <;> simp [isPiece] at px <;> cases u <;> (try exact hu.elim)
+  · rename_i w y
+    refine ⟨fun f l h => by simp only [diffP] at h; split at h <;> simp at h, fun c h ne => ?_⟩
+    simp only [diffP] at h
+    split at h
+    · simp only [DM.one.injEq] at h; subst h; exact absurd rfl ne
+    · simp only [DM.one.injEq] at h; subst h; exact ⟨rfl, ax, vx⟩
+  · rename_i w r
+    refine ⟨fun f l h => by simp only [diffP] at h; split at h <;> simp at h, fun c h ne => ?_⟩
+    simp only [diffP] at h
+    split at h
+    · simp only [DM.one.injEq] at h; subst h; exact absurd rfl ne
+    · simp only [DM.one.injEq] at h; subst h; exact ⟨rfl, ax, vx⟩
+  · rename_i l y
+    obtain ⟨lc, llo, lhi⟩ := ax
+    have hy : bok (some y) := hu
+    have lv : validR l = true := vx
+    simp only [diffP]
+    by_cases a : allowsR l y = true
+    · simp only [a, ite_true]
+      by_cases s : singleR l = true
+      · simp only [s, ite_true]
+        exact ⟨fun f l h => by simp at h, fun c h ne => by simp only [DM.one.injEq] at h; exact absurd h.symm ne⟩
+      simp only [s, Bool.false_eq_true, ite_false]
+      have s' : singleR l = false := by simpa using s
+      by_cases m : oeqB l.lo (some y) = true
+      · simp only [m, ite_true]
+        refine ⟨fun f l h => by simp at h, fun c h _ => ?_⟩
+        simp only [DM.one.injEq] at h
+        subst h
+        refine ⟨rfl, ⟨?_, llo, lhi⟩, valid_minOff l y lv s' m⟩
+        obtain ⟨lo, hi, il, ih⟩ := l
+        cases lo <;> simp_all [canonR, oeqB]
+      simp only [m, Bool.false_eq_true, ite_false]
+      have m' : oeqB l.lo (some y) = false := by simpa using m
+      by_cases n : oeqB l.hi (some y) = true
+      · simp only [n, ite_true]
+        refine ⟨fun f l h => by simp at h, fun c h _ => ?_⟩
+        simp only [DM.one.injEq] at h
+        subst h
+        refine ⟨rfl, ⟨?_, llo, lhi⟩, valid_maxOff l y lv s' n⟩
+        obtain ⟨lo, hi, il, ih⟩ := l
+        cases hi <;> simp_all [canonR, oeqB]
+      simp only [n, Bool.false_eq_true, ite_false]
+      have n' : oeqB l.hi (some y) = false := by simpa using n
+      refine ⟨fun f l' h => ?_, fun c h => by simp at h⟩
+      simp only [DM.two.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      obtain ⟨lo, hi, il, ih⟩ := l
+      refine ⟨⟨rfl, ⟨?_, llo, hy⟩, valid_below _ y a m'⟩, ⟨rfl, ⟨?_, hy, lhi⟩, valid_above _ y a n'⟩⟩
+      · simp only [canonR, Bool.and_eq_true] at lc ⊢; simp [lc.1]
+      · simp only [canonR, Bool.and_eq_true] at lc ⊢; simp [lc.2]
+    · simp only [a, Bool.false_eq_true, ite_false]
+      refine ⟨fun f l h => by simp at h, fun c h _ => ?_⟩
+      simp only [DM.one.injEq] at h
+      subst h
+      exact ⟨rfl, ⟨lc, llo, lhi⟩, vx⟩
+  · rename_i l r
+    have gl : goodR l := ⟨vx, ax⟩
+    have gr : goodR r := hu.1
+    simp only [diffP]
+    by_cases an : anyR l r = true
+    · have s : slower l r = false := by simp only [anyR, Bool.and_eq_true, Bool.not_eq_eq_eq_not] at an; simpa using an.2
+      obtain ⟨b, hb⟩ := before_some l r
+      obtain ⟨a, ha⟩ := after_some l r
+      have hd : diffR l r = some (joinD b a) := by simp [diffR, an, hb, ha]
+      simp only [hd, Option.getD_some]
+      have pb : ∀ c, b = some c → PieceG c := fun c e => by
+        subst e; exact part_pieceG (before_part l r gl gr s c hb).1
+      have pa : ∀ c, a = some c → PieceG c := fun c e => by
+        subst e; exact part_pieceG (after_part l r gl gr c ha).1
+      cases b <;> cases a <;> simp only [joinD]
+      · exact ⟨fun f l h => by simp at h, fun c h ne => by simp only [DM.one.injEq] at h; exact absurd h.symm ne⟩
+      · rename_i c; exact ⟨fun f l h => by simp at h, fun c' h _ => by simp only [DM.one.injEq] at h; subst h; exact pa c rfl⟩
+      · rename_i c; exact ⟨fun f l h => by simp at h, fun c' h _ => by simp only [DM.one.injEq] at h; subst h; exact pb c rfl⟩
+      · rename_i c c'
+        refine ⟨fun f l h => ?_, fun c h => by simp at h⟩
+        simp only [DM.two.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨pb _ rfl, pa _ rfl⟩
+    · have hd : diffR l r = some (.one (.range l)) := by simp [diffR, an]
+      simp only [hd, Option.getD_some]
+      refine ⟨fun f l h => by simp at h, fun c h _ => ?_⟩
+      simp only [DM.one.injEq] at h
+      subst h
+      exact ⟨rfl, ax, vx⟩
+
 theorem rw_sem : ∀ (us : List CM) (x : CM) (acc : List CM), (∀ u ∈ us, PieceOK u) → ChainA us →
-    isPiece x = true → (acc ≠ [] → Gap x us) →
-    ((rwRun us x acc).2 = none → acc = [] ∧ ∀ v, allowsC x v = true → anyC us v = true) ∧
-    (∀ a', (rwRun us x acc).2 = some a' →
-      ∀ v, anyC ((rwRun us x acc).1 :: a') v = (anyC acc v || (allowsC x v && !anyC us v)))
-  | [], x, acc, _, _, _, _ => by
-    refine ⟨fun h => by simp [rwRun] at h, fun a' h v => ?_⟩
-    simp only [rwRun, Option.some.injEq] at h ⊢
-    subst h
-    simp [anyC, Bool.or_comm]
-  | u :: us, x, acc, oks, chain, hx, gap => by
+    PieceG x → (∀ c ∈ acc, AccOK c) →
+    (∀ c ∈ (rwRun us x acc).2, AccOK c) ∧
+      ∀ v, anyC ((rwRun us x acc).1 :: (rwRun us x acc).2) v = (anyC acc v || (allowsC x v && !anyC us v))
+  | [], x, acc, _, _, _, ok => by
+    refine ⟨ok, fun v => ?_⟩
+    simp [rwRun, anyC, Bool.or_comm]
+  | u :: us, x, acc, oks, chain, hx, ok => by
     have ou := oks u List.mem_cons_self
     have hu := pieceOK_isPiece ou
     have oks' : ∀ p ∈ us, PieceOK p := fun p hp => oks p (List.mem_cons_of_mem _ hp)
     have chain' := chain_tail chain
     by_cases h1 : slowerC u x = true
     · simp only [rwRun, h1, ite_true]
-      obtain ⟨ihn, ihs⟩ := rw_sem us x acc oks' chain' hx
-        (fun ne p hp => gap ne p (List.mem_cons_of_mem _ hp))
-      refine ⟨fun hn => ?_, fun a' ha v => ?_⟩
-      · obtain ⟨hacc, sub⟩ := ihn hn
-        exact ⟨hacc, fun v hv => by rw [anyC_cons, sub v hv]; simp⟩
-      · rw [ihs a' ha v, anyC_cons]
-        have d := slowerC_disjoint u x hu hx h1 v
-        revert d
-        cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
+      obtain ⟨iok, ihs⟩ := rw_sem us x acc oks' chain' hx ok
+      refine ⟨iok, fun v => ?_⟩
+      rw [ihs v, anyC_cons]
+      have d := slowerC_disjoint u x hu hx.1 h1 v
+      revert d
+      cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
     simp only [rwRun, h1, Bool.false_eq_true, ite_false]
     by_cases h2 : slowerC x u = true
     · simp only [h2, ite_true]
-      refine ⟨fun h => by simp at h, fun a' ha v => ?_⟩
-      simp only [Option.some.injEq] at ha
-      subst ha
+      refine ⟨ok, fun v => ?_⟩
       have gap' : (allowsC x v && anyC (u :: us) v) = false := by
         cases hxv : allowsC x v
         · rfl
-        · rw [← allows_toR' x hx v] at hxv
+        · rw [← allows_toR' x hx.1 v] at hxv
           have hi : highOK (toR x).hi (toR x).ih v = true := by simp [allowsR] at hxv; exact hxv.2
-          have lo := disjoint (toR x) (toR u) v (slowerC_toR' x u hx hu h2)
+          have lo := disjoint (toR x) (toR u) v (slowerC_toR' x u hx.1 hu h2)
           simp only [hi, Bool.true_and] at lo
           simp [union_below u us oks chain v lo]
       rw [anyC_cons, anyC_cons]
@@ -1159,66 +1108,43 @@ theorem rw_sem : ∀ (us : List CM) (x : CM) (acc : List CM), (∀ u ∈ us, Pie
       revert gap'
       cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
     simp only [h2, Bool.false_eq_true, ite_false]
-    have model := diffP_model x u hx hu
-    have shape := diffP_shape x u hx hu
-    generalize hd : diffP x u = d at model shape
+    have model := diffP_model x u hx.1 hu hx.2.1
+    have parts := diffP_parts x u hx ou
+    generalize hd : diffP x u = d at model parts
     rcases d with c | ⟨f, l⟩
     · by_cases e : c = .empty
       · subst e
-        refine ⟨fun _ => ⟨?_, fun v hv => ?_⟩, fun a' ha => by simp at ha⟩
-        · cases acc with
-          | nil => rfl
-          | cons a as => exact absurd hd (diffP_nonempty x u hx hu (gap (by simp) u List.mem_cons_self))
-        · have m : (allowsC x v && !allowsC u v) = false := (model v).symm
-          rw [hv, Bool.true_and] at m
-          rw [anyC_cons]
-          cases hu' : allowsC u v
-          · rw [hu'] at m; simp at m
-          · rfl
-      · have hc : isPiece c = true := by cases c <;> simp_all [shapeD, isPiece]
-        have gap' : acc ≠ [] → Gap c us := by
-          intro ne p hp
-          obtain ⟨e1, e2⟩ := one_lower x u c hx hu (gap ne u List.mem_cons_self) hd e
-          rw [alower_congr (toR c) (toR x) (toR p) e1 e2]
-          exact gap ne p (List.mem_cons_of_mem _ hp)
+        refine ⟨ok, fun v => ?_⟩
+        have m : (allowsC x v && !allowsC u v) = false := (model v).symm
+        have e : allowsC .empty v = false := rfl
+        rw [anyC_cons, anyC_cons, e, Bool.false_or]
+        revert m
+        cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
+      · have pc := parts.2 c rfl e
         split
         · rename_i heq; simp at heq
         · rename_i heq; simp only [DM.one.injEq] at heq; exact absurd heq e
         rename_i c' _ heq
         simp only [DM.one.injEq] at heq
         subst heq
-        obtain ⟨ihn, ihs⟩ := rw_sem us c acc oks' chain' hc gap'
-        refine ⟨fun hn => ?_, fun a' ha v => ?_⟩
-        · obtain ⟨hacc, sub⟩ := ihn hn
-          refine ⟨hacc, fun v hv => ?_⟩
-          have := model v
-          simp only [allowsD, hv, Bool.true_and] at this
-          rw [anyC_cons]
-          cases hu' : allowsC u v
-          · simp [sub v (by simp [this, hu'])]
-          · rfl
-        · rw [ihs a' ha v, anyC_cons]
-          have := model v
-          simp only [allowsD] at this
-          rw [this]
-          cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
-    · have hl : isPiece l = true := by simp [shapeD] at shape; exact shape.2
-      have gap' : f :: acc ≠ [] → Gap l us := by
-        intro _ p hp
-        match us, chain, oks', hp with
-        | u1 :: rest, ⟨⟨s, na⟩, chain1⟩, oks1, hp =>
-          have o1 := oks1 u1 List.mem_cons_self
-          have al := after_gap x u f l hx hu hd (toR u1) (slowerC_toR u u1 ou o1 s) na
-          exact gap_chain (toR l) u1 rest oks1 chain1 al p hp
-      obtain ⟨ihn, ihs⟩ := rw_sem us l (f :: acc) oks' chain' hl gap'
-      refine ⟨fun hn => by simpa using (ihn hn).1, fun a' ha v => ?_⟩
-      rw [ihs a' ha v, anyC_cons, anyC_cons]
+        obtain ⟨iok, ihs⟩ := rw_sem us c acc oks' chain' pc ok
+        refine ⟨iok, fun v => ?_⟩
+        rw [ihs v, anyC_cons]
+        have := model v
+        simp only [allowsD] at this
+        rw [this]
+        cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
+    · obtain ⟨pf, pl⟩ := parts.1 f l rfl
+      obtain ⟨iok, ihs⟩ := rw_sem us l (f :: acc) oks' chain' pl
+        (fun c hc => by rcases List.mem_cons.mp hc with rfl | hc; exact pf.2.1; exact ok c hc)
+      refine ⟨iok, fun v => ?_⟩
+      rw [ihs v, anyC_cons, anyC_cons]
       have m := model v
       simp only [allowsD] at m
       have fb : (allowsC f v && anyC us v) = false := by
         cases hf : allowsC f v
         · rfl
-        · have lo := two_first_below x u f l hx hu hd v hf
+        · have lo := two_first_below x u f l hx.1 hu hd v hf
           have := union_below u us oks chain v lo
           rw [anyC_cons] at this
           simp only [Bool.or_eq_false_iff] at this
@@ -1227,29 +1153,27 @@ theorem rw_sem : ∀ (us : List CM) (x : CM) (acc : List CM), (∀ u ∈ us, Pie
       cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;>
         cases allowsC f v <;> cases allowsC l v <;> simp
 
-theorem allows_rwFinal (l : RM) (ps : List CM) (oks : ∀ u ∈ ps, PieceOK u) (chain : ChainA ps) (v : VS) :
-    allowsG (rwFinal (rwRun ps (.range l) [])) v = (allowsR l v && !anyC ps v) := by
-  obtain ⟨hn, hs⟩ := rw_sem ps (.range l) [] oks chain rfl (fun h => absurd rfl h)
-  generalize rwRun ps (.range l) [] = st at hn hs
+theorem rw_acc (l : RM) (gl : goodR l) (ps : List CM) (oks : ∀ u ∈ ps, PieceOK u) (chain : ChainA ps) :
+    ∀ c ∈ (rwRun ps (.range l) []).2, AccOK c :=
+  (rw_sem ps (.range l) [] oks chain ⟨rfl, ⟨gl.2.1, gl.2.2.1, gl.2.2.2⟩, gl.1⟩ (by simp)).1
+
+theorem allows_rwFinal (l : RM) (gl : goodR l) (ps : List CM) (oks : ∀ u ∈ ps, PieceOK u) (chain : ChainA ps)
+    (v : VS) : allowsG (rwFinal (rwRun ps (.range l) [])) v = (allowsR l v && !anyC ps v) := by
+  have hs := (rw_sem ps (.range l) [] oks chain ⟨rfl, ⟨gl.2.1, gl.2.2.1, gl.2.2.2⟩, gl.1⟩ (by simp)).2 v
+  generalize rwRun ps (.range l) [] = st at hs
   obtain ⟨x, acc⟩ := st
-  match acc with
-  | none =>
-    obtain ⟨-, sub⟩ := hn rfl
-    simp only [rwFinal, allowsG, allowsC]
-    cases h : allowsR l v
-    · rfl
-    · simp [sub v h]
-  | some [] =>
-    have := hs [] rfl v
-    rw [anyC_cons] at this
-    simp only [anyC, List.any_nil, Bool.or_false, Bool.false_or] at this
-    simp only [rwFinal, allowsG]
-    exact this
-  | some (a :: rest) =>
-    have := hs (a :: rest) rfl v
-    simp only [anyC, List.any_nil, Bool.false_or] at this
-    simp only [rwFinal, allowsG, anyC_reverse]
-    exact this
+  have e0 : anyC [] v = false := rfl
+  rw [e0, Bool.false_or, allowsC_range] at hs
+  rw [← hs]
+  cases x with
+  | empty =>
+    simp only [rwFinal]
+    rw [allows_fromL, anyC_reverse, anyC_cons]
+    rfl
+  | _ =>
+    cases acc with
+    | nil => simp only [rwFinal, allowsG]; rw [anyC_cons, e0, Bool.or_false]
+    | cons a rest => simp only [rwFinal, allowsG]; rw [anyC_reverse]
 
 /-! ### The clauses of `difference/2` -/
 
@@ -1371,24 +1295,24 @@ theorem difference_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
   | .one (.range l), _, .one .empty, _ =>
     exact ⟨1, fun n => ⟨.one (.range l), diff_range_empty_code _ _ (ofTable_inner _ _) l,
       fun v => by simp [allowsG, allowsC]⟩⟩
-  | .one (.range l), _, .one (.ver y), _ =>
+  | .one (.range l), gl, .one (.ver y), _ =>
     refine ⟨1, fun n => ⟨dmG (diffP (.range l) (.ver y)), ?_, fun v => ?_⟩⟩
     · rw [dmG_term]
       exact diff_piece_code _ _ (ofTable_inner _ _) (.range l) (.ver y) rfl rfl
-    · rw [allows_dmG, diffP_model _ _ rfl rfl]
+    · rw [allows_dmG, diffP_model (.range l) _ rfl rfl ⟨gl.2.1, gl.2.2.1, gl.2.2.2⟩]
       rfl
-  | .one (.range l), _, .one (.range r), _ =>
+  | .one (.range l), gl, .one (.range r), _ =>
     refine ⟨1, fun n => ⟨dmG (diffP (.range l) (.range r)), ?_, fun v => ?_⟩⟩
     · rw [dmG_term]
       exact diff_piece_code _ _ (ofTable_inner _ _) (.range l) (.range r) rfl rfl
-    · rw [allows_dmG, diffP_model _ _ rfl rfl]
+    · rw [allows_dmG, diffP_model (.range l) _ rfl rfl ⟨gl.2.1, gl.2.2.1, gl.2.2.2⟩]
       rfl
   | .one (.range l), _, .one .any, hb => exact hb.elim
-  | .one (.range l), _, .union ps, ⟨_, oks, chain⟩ =>
+  | .one (.range l), gl, .union ps, ⟨_, oks, chain⟩ =>
     refine ⟨3, fun n => ⟨rwFinal (rwRun ps (.range l) []), ?_, fun v => ?_⟩⟩
-    · exact diff_range_union_code _ _ (ofTable_inner _ _) l ps _ _
+    · exact diff_range_union_code _ _ (ofTable_inner _ _) (n + 2) rfl l ps _ _ (rw_acc l gl ps oks chain)
         (reduce_while_code n ps (.range l) (fun u hu => pieceOK_isPiece (oks u hu)) rfl)
-    · rw [allows_rwFinal l ps oks chain v]
+    · rw [allows_rwFinal l gl ps oks chain v]
       rfl
   | .union ps, hp, b, hb =>
     refine ⟨ps.length + (toRs b).length + 3, fun n => ?_⟩
