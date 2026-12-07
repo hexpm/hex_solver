@@ -2,6 +2,9 @@ defmodule HexSolver.ConstraintLawsTest do
   use ExUnit.Case, async: true
   use Lynx.Case
 
+  # Lean checks the laws of the group for longer than ExUnit's default timeout.
+  @moduletag timeout: 300_000
+
   alias HexSolver.Constraint
   alias HexSolver.Constraints.{Empty, Range, Union}
 
@@ -238,6 +241,19 @@ defmodule HexSolver.ConstraintLawsTest do
              not Constraint.allows?(constraint(right), version(version))),
       proof: ~LEAN"""
       exact HexSolverLaws.difference_allows_any left right version requires
+      """
+
+    law union_allows_any(left, right, version),
+      requires: constraint?(left) and constraint?(right) and version?(version),
+      ensures:
+        Constraint.allows?(
+          Constraint.union(constraint(left), constraint(right)),
+          version(version)
+        ) ==
+          (Constraint.allows?(constraint(left), version(version)) or
+             Constraint.allows?(constraint(right), version(version))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_allows_any left right version requires
       """
   end
 
