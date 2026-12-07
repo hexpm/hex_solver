@@ -212,7 +212,7 @@ defmodule HexSolver.Constraints.VersionTest do
 
   property "to_range/1 gives single version range" do
     check all version <- version() do
-      assert Constraint.single_version?(Constraint.to_range(version))
+      assert Range.single_version?(Constraint.to_range(version))
     end
   end
 

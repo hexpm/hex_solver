@@ -27,10 +27,10 @@ defmodule HexSolver.Constraint do
   def allows?(%Version{} = left, %Version{} = right), do: left == right
 
   def allows?(%Range{} = range, %Elixir.Version{} = version) do
-    compare_min = version_compare(range.min, version)
+    compare_min = Range.version_compare(range.min, version)
 
     if compare_min == :lt or (compare_min == :eq and range.include_min) do
-      compare_max = version_compare(version, range.max)
+      compare_max = Range.version_compare(version, range.max)
       compare_max == :lt or (compare_max == :eq and range.include_max)
     else
       false
@@ -50,7 +50,7 @@ defmodule HexSolver.Constraint do
   def allows_any?(%Range{} = range, %Elixir.Version{} = version), do: allows?(range, version)
 
   def allows_any?(%Range{} = left, %Range{} = right) do
-    not strictly_lower?(right, left) and not strictly_higher?(right, left)
+    not Range.strictly_lower?(right, left) and not Range.strictly_higher?(right, left)
   end
 
   def allows_any?(%Range{} = range, %Union{ranges: ranges}) do
@@ -102,7 +102,7 @@ defmodule HexSolver.Constraint do
   def allows_all?(%Range{} = range, %Elixir.Version{} = version), do: allows?(range, version)
 
   def allows_all?(%Range{} = left, %Range{} = right) do
-    not allows_lower?(right, left) and not allows_higher?(right, left)
+    not Range.allows_lower?(right, left) and not Range.allows_higher?(right, left)
   end
 
   def allows_all?(%Range{} = range, %Union{ranges: ranges}) do
@@ -152,7 +152,7 @@ defmodule HexSolver.Constraint do
     if allows_any?(left, right) do
       before_range =
         cond do
-          not allows_lower?(left, right) ->
+          not Range.allows_lower?(left, right) ->
             nil
 
           left.min == right.min ->
@@ -171,7 +171,7 @@ defmodule HexSolver.Constraint do
 
       after_range =
         cond do
-          not allows_higher?(left, right) ->
+          not Range.allows_higher?(left, right) ->
             nil
 
           left.max == right.max ->
@@ -232,18 +232,18 @@ defmodule HexSolver.Constraint do
   end
 
   def intersect(%Range{} = left, %Range{} = right) do
-    if strictly_lower?(left, right) or strictly_lower?(right, left) do
+    if Range.strictly_lower?(left, right) or Range.strictly_lower?(right, left) do
       %Empty{}
     else
       {intersect_min, intersect_include_min} =
-        if allows_lower?(left, right) do
+        if Range.allows_lower?(left, right) do
           {right.min, right.include_min}
         else
           {left.min, left.include_min}
         end
 
       {intersect_max, intersect_include_max} =
-        if allows_higher?(left, right) do
+        if Range.allows_higher?(left, right) do
           {right.max, right.include_max}
         else
           {left.max, left.include_max}
@@ -313,8 +313,8 @@ defmodule HexSolver.Constraint do
     if not edges_touch?(left, right) and not allows_any?(left, right) do
       union([left, right])
     else
-      min = if allows_lower?(left, right), do: left, else: right
-      max = if allows_higher?(left, right), do: left, else: right
+      min = if Range.allows_lower?(left, right), do: left, else: right
+      max = if Range.allows_higher?(left, right), do: left, else: right
 
       %Range{
         min: min.min,
@@ -490,90 +490,6 @@ defmodule HexSolver.Constraint do
     Enum.map_join(ranges, " or ", &to_string/1)
   end
 
-  def valid?(%Range{min: min, max: max, include_min: include_min, include_max: include_max}) do
-    case version_compare(min, max) do
-      :lt -> true
-      :eq -> include_min and include_max
-      :gt -> false
-    end
-  end
-
-  def allows_lower?(%Range{} = left, %Range{} = right) do
-    cond do
-      left.min == nil ->
-        right.min != nil
-
-      right.min == nil ->
-        false
-
-      true ->
-        case Version.compare(left.min, right.min) do
-          :lt -> true
-          :gt -> false
-          :eq -> left.include_min and not right.include_min
-        end
-    end
-  end
-
-  def allows_higher?(%Range{} = left, %Range{} = right) do
-    cond do
-      left.max == nil ->
-        right.max != nil
-
-      right.max == nil ->
-        false
-
-      true ->
-        case Version.compare(left.max, right.max) do
-          :lt -> false
-          :gt -> true
-          :eq -> left.include_max and not right.include_max
-        end
-    end
-  end
-
-  def strictly_lower?(%Elixir.Version{} = left, %Elixir.Version{} = right) do
-    Version.compare(left, right) == :lt
-  end
-
-  def strictly_lower?(%Range{} = range, %Elixir.Version{} = version) do
-    range.max != nil and Version.compare(range.max, version) == :lt
-  end
-
-  def strictly_lower?(%Elixir.Version{} = version, %Range{} = range) do
-    range.min != nil and Version.compare(version, range.min) == :lt
-  end
-
-  def strictly_lower?(%Range{} = left, %Range{} = right) do
-    if left.max == nil or right.min == nil do
-      false
-    else
-      case Version.compare(left.max, right.min) do
-        :lt -> true
-        :gt -> false
-        :eq -> not left.include_max or not right.include_min
-      end
-    end
-  end
-
-  def strictly_higher?(left, right) do
-    strictly_lower?(right, left)
-  end
-
-  def single_version?(%Range{min: min, max: max, include_min: true, include_max: true}) do
-    min == max
-  end
-
-  def single_version?(%Range{}) do
-    false
-  end
-
-  def normalize(%Range{min: version, max: version, include_min: true, include_max: true}),
-    do: version
-
-  def normalize(%Range{} = range), do: range
-  def normalize(%Elixir.Version{} = version), do: version
-
   def min(left, right) do
     case compare(left, right) do
       :lt -> left
@@ -605,7 +521,7 @@ defmodule HexSolver.Constraint do
   def any(), do: %Range{}
 
   def from_list([]), do: %Empty{}
-  def from_list([single]), do: normalize(single)
+  def from_list([single]), do: Range.normalize(single)
   def from_list(acc), do: %Union{ranges: normalize_all(acc)}
 
   @doc """
@@ -669,7 +585,7 @@ defmodule HexSolver.Constraint do
         true
 
       # Move forward with the range with the lower max value
-      allows_higher?(right, left) ->
+      Range.allows_higher?(right, left) ->
         do_allows_any?(lefts, [right | rights])
 
       true ->
@@ -683,10 +599,10 @@ defmodule HexSolver.Constraint do
 
   defp difference_union_ranges([union_range | union_ranges], {range, acc}) do
     cond do
-      strictly_lower?(union_range, range) ->
+      Range.strictly_lower?(union_range, range) ->
         difference_union_ranges(union_ranges, {range, acc})
 
-      strictly_higher?(union_range, range) ->
+      Range.strictly_higher?(union_range, range) ->
         {range, acc}
 
       true ->
@@ -715,10 +631,10 @@ defmodule HexSolver.Constraint do
 
   defp do_difference([left | lefts], [right | rights], acc) do
     cond do
-      strictly_lower?(right, left) ->
+      Range.strictly_lower?(right, left) ->
         do_difference([left | lefts], rights, acc)
 
-      strictly_higher?(right, left) ->
+      Range.strictly_higher?(right, left) ->
         do_difference(lefts, [right | rights], [left | acc])
 
       true ->
@@ -734,7 +650,7 @@ defmodule HexSolver.Constraint do
             # we keep both lists in sync as much as possible and that large
             # ranges have a chance to subtract or be subtracted of multiple
             # small ranges
-            if allows_higher?(range, right) do
+            if Range.allows_higher?(range, right) do
               do_difference([range | lefts], rights, acc)
             else
               do_difference(lefts, [right | rights], [range | acc])
@@ -753,7 +669,7 @@ defmodule HexSolver.Constraint do
         intersection -> [intersection | acc]
       end
 
-    if allows_higher?(right, left) do
+    if Range.allows_higher?(right, left) do
       do_intersect(lefts, [right | rights], acc)
     else
       do_intersect([left | lefts], rights, acc)
@@ -781,10 +697,6 @@ defmodule HexSolver.Constraint do
       (left.min != nil and left.min == right.max and (left.include_min or right.include_max))
   end
 
-  defp version_compare(nil, _right), do: :lt
-  defp version_compare(_left, nil), do: :lt
-  defp version_compare(left, right), do: Version.compare(left, right)
-
   defp pre_to_string([]), do: ""
   defp pre_to_string(pre), do: "-" <> Enum.join(pre, ".")
 
@@ -802,7 +714,7 @@ defmodule HexSolver.Constraint do
   defp normalize_all([]), do: []
 
   defp normalize_all([constraint | constraints]),
-    do: [normalize(constraint) | normalize_all(constraints)]
+    do: [Range.normalize(constraint) | normalize_all(constraints)]
 
   defp flatten([]), do: []
   defp flatten([%Union{ranges: ranges} | list]), do: ranges ++ flatten(list)

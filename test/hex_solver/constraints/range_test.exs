@@ -7,22 +7,22 @@ defmodule HexSolver.Constraints.RangeTest do
 
   describe "valid?/1" do
     test "samples" do
-      assert Constraint.valid?(%Range{min: v("1.0.0"), max: v("2.0.0")})
+      assert Range.valid?(%Range{min: v("1.0.0"), max: v("2.0.0")})
 
-      assert Constraint.valid?(%Range{
+      assert Range.valid?(%Range{
                min: v("1.0.0"),
                max: v("1.0.0"),
                include_min: true,
                include_max: true
              })
 
-      refute Constraint.valid?(%Range{min: v("2.0.0"), max: v("1.0.0")})
-      refute Constraint.valid?(%Range{min: v("1.0.0"), max: v("1.0.0")})
+      refute Range.valid?(%Range{min: v("2.0.0"), max: v("1.0.0")})
+      refute Range.valid?(%Range{min: v("1.0.0"), max: v("1.0.0")})
     end
 
     test "samples with nil" do
-      assert Constraint.valid?(%Range{min: nil, max: v("2.0.0")})
-      assert Constraint.valid?(%Range{min: v("1.0.0"), max: nil})
+      assert Range.valid?(%Range{min: nil, max: v("2.0.0")})
+      assert Range.valid?(%Range{min: v("1.0.0"), max: nil})
     end
 
     property "with different versions" do
@@ -31,17 +31,17 @@ defmodule HexSolver.Constraints.RangeTest do
                 version1 != version2 do
         [min, max] = Enum.sort([version1, version2], HexSolver.Util.compare(Version))
 
-        assert Constraint.valid?(%Range{min: min, max: max})
-        refute Constraint.valid?(%Range{min: max, max: min})
+        assert Range.valid?(%Range{min: min, max: max})
+        refute Range.valid?(%Range{min: max, max: min})
 
-        assert Constraint.valid?(%Range{
+        assert Range.valid?(%Range{
                  min: version1,
                  max: version1,
                  include_min: true,
                  include_max: true
                })
 
-        refute Constraint.valid?(%Range{min: version1, max: version1})
+        refute Range.valid?(%Range{min: version1, max: version1})
       end
     end
   end
@@ -276,22 +276,22 @@ defmodule HexSolver.Constraints.RangeTest do
       [version1, version2, version3, version4] =
         Enum.sort(versions, HexSolver.Util.compare(Version))
 
-      assert Constraint.allows_higher?(
+      assert Range.allows_higher?(
                %Range{min: version3, max: version4},
                %Range{min: version1, max: version2}
              )
 
-      assert Constraint.allows_higher?(
+      assert Range.allows_higher?(
                %Range{min: version3, max: nil},
                %Range{min: version1, max: version4}
              )
 
-      refute Constraint.allows_higher?(
+      refute Range.allows_higher?(
                %Range{min: version1, max: version2},
                %Range{min: version3, max: version4}
              )
 
-      refute Constraint.allows_higher?(
+      refute Range.allows_higher?(
                %Range{min: version3, max: version4},
                %Range{min: version1, max: nil}
              )
@@ -303,22 +303,22 @@ defmodule HexSolver.Constraints.RangeTest do
       [version1, version2, version3, version4] =
         Enum.sort(versions, HexSolver.Util.compare(Version))
 
-      assert Constraint.allows_lower?(
+      assert Range.allows_lower?(
                %Range{min: version1, max: version2},
                %Range{min: version3, max: version4}
              )
 
-      assert Constraint.allows_lower?(
+      assert Range.allows_lower?(
                %Range{min: nil, max: version2},
                %Range{min: version1, max: version4}
              )
 
-      refute Constraint.allows_lower?(
+      refute Range.allows_lower?(
                %Range{min: version3, max: version4},
                %Range{min: version1, max: version2}
              )
 
-      refute Constraint.allows_lower?(
+      refute Range.allows_lower?(
                %Range{min: version1, max: version4},
                %Range{min: nil, max: version2}
              )
@@ -328,8 +328,8 @@ defmodule HexSolver.Constraints.RangeTest do
   property "strictly_higher?/2" do
     check all range1 <- range(),
               range2 <- range() do
-      assert Constraint.strictly_higher?(range1, range2) ==
-               Constraint.strictly_lower?(range2, range1)
+      assert Range.strictly_higher?(range1, range2) ==
+               Range.strictly_lower?(range2, range1)
     end
   end
 
@@ -338,37 +338,37 @@ defmodule HexSolver.Constraints.RangeTest do
       [version1, version2, version3, version4] =
         Enum.sort(versions, HexSolver.Util.compare(Version))
 
-      assert Constraint.strictly_lower?(
+      assert Range.strictly_lower?(
                %Range{min: version1, max: version2},
                %Range{min: version3, max: version4}
              )
 
-      assert Constraint.strictly_lower?(
+      assert Range.strictly_lower?(
                %Range{min: nil, max: version1},
                %Range{min: version2, max: version4}
              )
 
-      assert Constraint.strictly_lower?(
+      assert Range.strictly_lower?(
                %Range{min: nil, max: version1},
                %Range{min: version2, max: nil}
              )
 
-      refute Constraint.strictly_lower?(
+      refute Range.strictly_lower?(
                %Range{min: version1, max: nil},
                %Range{min: version2, max: version3}
              )
 
-      refute Constraint.strictly_lower?(
+      refute Range.strictly_lower?(
                %Range{min: nil, max: version2},
                %Range{min: version1, max: version4}
              )
 
-      refute Constraint.strictly_lower?(
+      refute Range.strictly_lower?(
                %Range{min: version3, max: version4},
                %Range{min: version1, max: version2}
              )
 
-      refute Constraint.strictly_lower?(
+      refute Range.strictly_lower?(
                %Range{min: version1, max: version4},
                %Range{min: nil, max: version2}
              )
@@ -731,22 +731,22 @@ defmodule HexSolver.Constraints.RangeTest do
     check all versions <- uniq_list_of(version(), length: 2) do
       [version1, version2] = Enum.sort(versions, HexSolver.Util.compare(Version))
 
-      assert Constraint.single_version?(%Range{
+      assert Range.single_version?(%Range{
                min: version1,
                max: version1,
                include_min: true,
                include_max: true
              })
 
-      refute Constraint.single_version?(%Range{
+      refute Range.single_version?(%Range{
                min: version1,
                max: version2,
                include_min: true,
                include_max: true
              })
 
-      refute Constraint.single_version?(%Range{min: version1, max: version2, include_max: true})
-      refute Constraint.single_version?(%Range{min: version1, max: version2, include_min: true})
+      refute Range.single_version?(%Range{min: version1, max: version2, include_max: true})
+      refute Range.single_version?(%Range{min: version1, max: version2, include_min: true})
     end
   end
 
