@@ -688,6 +688,13 @@ defmodule HexSolver.Constraints.RangeTest do
         assert Constraint.union(range, union) == Constraint.union([range, union])
       end
     end
+
+    test "overlapping ranges with inclusive nil bounds" do
+      left = %Range{max: v("2.0.0"), include_min: true, include_max: true}
+      right = %Range{min: v("1.0.0"), include_min: true, include_max: true}
+
+      assert Constraint.any?(Constraint.union([left, right]))
+    end
   end
 
   describe "compare/2" do

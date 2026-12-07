@@ -89,8 +89,9 @@ defmodule HexSolver.Constraints.Range do
     false
   end
 
-  def normalize(%Range{min: version, max: version, include_min: true, include_max: true}),
-    do: version
+  def normalize(%Range{min: version, max: version, include_min: true, include_max: true})
+      when version != nil,
+      do: version
 
   def normalize(%Range{} = range), do: range
   def normalize(%Elixir.Version{} = version), do: version
