@@ -980,11 +980,11 @@ theorem valid_above (l : RM) (y : VS) (a : allowsR l y = true) (n : oeqB l.hi (s
     hs_rank <;> intro a n <;> hs_omega
 
 /-- The parts `difference/2` makes of a piece are pieces. -/
-theorem diffP_parts (x u : CM) (hx : PieceG x) (hu : PieceOK u) :
+theorem diffP_parts (x u : CM) (hx : PieceG x) (hu : isPiece u = true) (gu : goodR (toR u)) :
     (∀ f l, diffP x u = .two f l → PieceG f ∧ PieceG l) ∧
       (∀ c, diffP x u = .one c → c ≠ .empty → PieceG c) := by
   obtain ⟨px, ax, vx⟩ := hx
-  cases x <;> simp [isPiece] at px <;> cases u <;> (try exact hu.elim)
+  cases x <;> simp [isPiece] at px <;> cases u <;> simp [isPiece] at hu
   · rename_i w y
     refine ⟨fun f l h => by simp only [diffP] at h; split at h <;> simp at h, fun c h ne => ?_⟩
     simp only [diffP] at h
@@ -999,7 +999,7 @@ theorem diffP_parts (x u : CM) (hx : PieceG x) (hu : PieceOK u) :
     · simp only [DM.one.injEq] at h; subst h; exact ⟨rfl, ax, vx⟩
   · rename_i l y
     obtain ⟨lc, llo, lhi⟩ := ax
-    have hy : bok (some y) := hu
+    have hy : bok (some y) := gu.2.2.1
     have lv : validR l = true := vx
     simp only [diffP]
     by_cases a : allowsR l y = true
@@ -1043,7 +1043,7 @@ theorem diffP_parts (x u : CM) (hx : PieceG x) (hu : PieceOK u) :
       exact ⟨rfl, ⟨lc, llo, lhi⟩, vx⟩
   · rename_i l r
     have gl : goodR l := ⟨vx, ax⟩
-    have gr : goodR r := hu.1
+    have gr : goodR r := gu
     simp only [diffP]
     by_cases an : anyR l r = true
     · have s : slower l r = false := by simp only [anyR, Bool.and_eq_true, Bool.not_eq_eq_eq_not] at an; simpa using an.2
@@ -1109,7 +1109,7 @@ theorem rw_sem : ∀ (us : List CM) (x : CM) (acc : List CM), (∀ u ∈ us, Pie
       cases allowsC u v <;> cases allowsC x v <;> cases anyC us v <;> cases anyC acc v <;> simp
     simp only [h2, Bool.false_eq_true, ite_false]
     have model := diffP_model x u hx.1 hu hx.2.1
-    have parts := diffP_parts x u hx ou
+    have parts := diffP_parts x u hx hu (good_toR u ou)
     generalize hd : diffP x u = d at model parts
     rcases d with c | ⟨f, l⟩
     · by_cases e : c = .empty
