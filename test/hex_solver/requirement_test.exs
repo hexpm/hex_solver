@@ -5,9 +5,16 @@ defmodule HexSolver.RequirementTest do
   alias HexSolver.{Constraint, Requirement, UnsatisfiableRequirementError}
   alias HexSolver.Constraints.{Empty, Range, Union}
 
-  @versions (for major <- 0..2, minor <- 0..2, patch <- 0..2, pre <- ["", "-0", "-rc.1"] do
-               Version.parse!("#{major}.#{minor}.#{patch}#{pre}")
-             end)
+  # Pre-releases ending in a string or an integer, next to the versions
+  # immediately after them, such as 1.0.0-rc and 1.0.0-rc.0
+  @versions [Version.parse!("0.0.0-0")] ++
+              for(
+                major <- 0..2,
+                minor <- 0..2,
+                patch <- 0..2,
+                pre <- ["", "-0", "-rc", "-rc.0", "-rc.1", "-rc.1.0"],
+                do: Version.parse!("#{major}.#{minor}.#{patch}#{pre}")
+              )
 
   @operators [">", ">=", "<", "<=", "==", "~>"]
 
@@ -168,6 +175,9 @@ defmodule HexSolver.RequirementTest do
               end)
 
             assert mismatches == [], "#{requirement} differs from core on #{inspect(mismatches)}"
+
+            assert Requirement.to_constraint!(Constraint.to_requirement(constraint)) ==
+                     constraint
 
           :error ->
             refute Enum.any?(@versions, match?),
