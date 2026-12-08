@@ -21,13 +21,19 @@ defmodule HexSolver.Solver do
     case unit_propagation([next], state) do
       {:ok, state} ->
         case choose_package_version(state) do
-          :done -> {:ok, state.solution.decisions}
+          :done -> {:ok, registry_versions(state)}
           {:choice, package, state} -> solve(package, state)
         end
 
       {:error, incompatibility, _state} ->
         {:error, incompatibility}
     end
+  end
+
+  defp registry_versions(state) do
+    Map.new(state.solution.decisions, fn {package, {version, repo}} ->
+      {package, {PackageLister.registry_version(state.lister, repo, package, version), repo}}
+    end)
   end
 
   defp unit_propagation([], state) do
@@ -363,7 +369,7 @@ defmodule HexSolver.Solver do
 
     locked =
       Enum.map(locked, fn %{repo: repo, name: package, version: version, label: label} ->
-        %{repo: repo, name: package, constraint: version, label: label}
+        %{repo: repo, name: package, constraint: %{version | build: nil}, label: label}
       end)
 
     lister = PackageLister.new(registry, root_dependencies, locked, overrides)
