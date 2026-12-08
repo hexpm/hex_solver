@@ -255,6 +255,13 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.union_allows_any left right version requires
       """
+
+    law intersect_valid(left, right),
+      requires: constraint?(left) and constraint?(right),
+      ensures: valid?(Constraint.intersect(constraint(left), constraint(right))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.intersect_valid left right requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a valid canonical
@@ -281,6 +288,35 @@ defmodule HexSolver.ConstraintLawsTest do
 
   defp apart?(left, right),
     do: Range.strictly_lower?(left, right) and not Constraint.adjacent?(left, right)
+
+  # The structs of the constraints constraint?/1 accepts: empty, a version, a
+  # valid range whose missing bounds are exclusive, or a union of at least two
+  # versions and such ranges, none allowing any version, each strictly lower
+  # than the next and not adjacent to it.
+  def valid?(%Empty{}), do: true
+  def valid?(%Version{}), do: true
+  def valid?(%Range{} = range), do: valid_range?(range)
+  def valid?(%Union{ranges: [_, _ | _] = ranges}), do: valid_pieces?(ranges)
+  def valid?(_), do: false
+
+  defp valid_pieces?([piece]), do: valid_piece?(piece)
+
+  defp valid_pieces?([piece | [next | _] = rest]),
+    do: valid_piece?(piece) and valid_pieces?(rest) and apart?(piece, next)
+
+  defp valid_piece?(%Version{}), do: true
+
+  defp valid_piece?(%Range{min: min, max: max} = range),
+    do: valid_range?(range) and (min != nil or max != nil)
+
+  defp valid_piece?(_), do: false
+
+  defp valid_range?(
+         %Range{min: min, max: max, include_min: include_min, include_max: include_max} = range
+       ),
+       do:
+         Range.valid?(range) and (min != nil or not include_min) and
+           (max != nil or not include_max)
 
   def constraint(:empty), do: %Empty{}
   def constraint({:version, version}), do: version(version)
