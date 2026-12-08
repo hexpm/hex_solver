@@ -41,6 +41,8 @@ defmodule HexSolver.Constraint do
     Enum.any?(ranges, &allows?(&1, version))
   end
 
+  # An empty constraint also means the package is absent, so two empty
+  # constraints allow the same outcome. Term.relation/2 depends on this.
   def allows_any?(%Empty{}, constraint), do: empty?(constraint)
 
   def allows_any?(%Version{}, %Empty{}), do: false
