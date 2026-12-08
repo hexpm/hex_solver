@@ -121,7 +121,7 @@ defmodule HexSolver.PackageLister do
         {lister, lower} = lower_bound(lister, run, index - 1, version)
         {lister, upper} = upper_bound(lister, run, index + 1)
 
-        range = %Range{min: lower, max: upper, include_min: !!lower}
+        range = Range.normalize(%Range{min: lower, max: upper, include_min: !!lower})
         package_range = %PackageRange{repo: package_repo, name: package, constraint: range}
         package_term = %Term{positive: true, package_range: package_range}
 

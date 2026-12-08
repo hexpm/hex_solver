@@ -160,6 +160,22 @@ defmodule HexSolver.PackageListerTest do
       assert Enum.sort(loaded) == ["1.0.0", "2.0.0", "3.0.0", "4.0.0", "5.0.0"]
     end
 
+    test "a range of versions with a single version is the version" do
+      Registry.put("foo", "0.9.0", [{"bar", "~> 0.1"}])
+      Registry.put("foo", "1.0.0", [{"bar", "~> 1.0"}])
+      Registry.put("foo", "1.0.1-0", [{"bar", "~> 2.0"}])
+      Registry.prefetch([{nil, "foo"}])
+
+      lister = %PackageLister{registry: Registry}
+
+      assert {_lister, [incompatibility]} =
+               PackageLister.dependencies_as_incompatibilities(lister, nil, "foo", v("1.0.0"))
+
+      assert [%{package_range: %{constraint: constraint}}, _dependency] = incompatibility.terms
+      assert constraint == v("1.0.0")
+      assert to_string(incompatibility) == ~s("foo 1.0.0" depends on "bar ~> 1.0")
+    end
+
     test "returns dependencies again for a package with the same name in another repo" do
       Registry.put("foo", "1.0.0", [{"bar", "~> 1.0"}])
       Registry.put("repo", "foo", "1.0.0", [{"bar", "~> 1.0"}])

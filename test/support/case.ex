@@ -35,6 +35,39 @@ defmodule HexSolver.Case do
     StreamData.member_of(Store.get({:resolver_test, :releases}))
   end
 
+  @successor_versions ["0.0.0-0", "0.0.0"] ++
+                        for(
+                          patch <- 0..2,
+                          pre <- ["", "-0", "-alpha", "-alpha.0", "-alpha.1", "-alpha.1.0"],
+                          do: "1.0.#{patch}#{pre}"
+                        )
+
+  # Constraints built from requirements whose bounds are often a version and
+  # the version immediately after it, such as 1.0.0 and 1.0.1-0,
+  # 1.0.0-alpha and 1.0.0-alpha.0 or 1.0.0-alpha.1 and 1.0.0-alpha.1.0
+  def successor_constraint() do
+    term =
+      StreamData.bind(StreamData.member_of(~w(> >= < <= == ~>)), fn operator ->
+        StreamData.map(StreamData.member_of(@successor_versions), &"#{operator} #{&1}")
+      end)
+
+    intersection =
+      StreamData.map(
+        StreamData.list_of(term, min_length: 1, max_length: 2),
+        &Enum.join(&1, " and ")
+      )
+
+    StreamData.map(
+      StreamData.list_of(intersection, min_length: 1, max_length: 3),
+      fn intersections ->
+        case Requirement.to_constraint(Enum.join(intersections, " or ")) do
+          {:ok, constraint} -> constraint
+          :error -> %Empty{}
+        end
+      end
+    )
+  end
+
   def init_registry() do
     Store.start()
 

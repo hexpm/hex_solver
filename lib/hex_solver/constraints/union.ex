@@ -5,8 +5,10 @@ defmodule HexSolver.Constraints.Union do
   # * Minimum of two elements
   # * Only %Range{} and %Version{}, no %Empty{}
   # * No "any range" (%Range{min: nil, max: nil})
+  # * Elements are in the canonical form of Range.normalize/1
   # * Elements sorted by their minimum version
-  # * Ranges do not overlap
+  # * Ranges do not overlap and at least one version lies between two
+  #   consecutive elements, so they can't be merged
 
   defstruct ranges: []
 

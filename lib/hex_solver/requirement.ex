@@ -45,7 +45,7 @@ defmodule HexSolver.Requirement do
     {constraints, disjoint} =
       Enum.reduce(acc, {[], []}, fn
         {:ok, constraint}, {constraints, disjoint} ->
-          {[normalize_constraint(constraint) | constraints], disjoint}
+          {[Range.normalize(constraint) | constraints], disjoint}
 
         {:disjoint, left, right}, {constraints, disjoint} ->
           {constraints, [{left, right} | disjoint]}
@@ -126,24 +126,6 @@ defmodule HexSolver.Requirement do
 
   defp to_version({major, minor, patch, pre, _build}),
     do: %Elixir.Version{major: major, minor: minor, patch: patch, pre: pre}
-
-  defp normalize_constraint(%Range{
-         max: %Elixir.Version{major: 0, minor: 0, patch: 0, pre: [0]},
-         include_max: false
-       }) do
-    %Empty{}
-  end
-
-  defp normalize_constraint(
-         %Range{
-           min: %Elixir.Version{major: 0, minor: 0, patch: 0, pre: [0]},
-           include_min: true
-         } = range
-       ) do
-    %{range | min: nil, include_min: false}
-  end
-
-  defp normalize_constraint(constraint), do: constraint
 
   # Vendored from https://github.com/elixir-lang/elixir/blob/0ff6522/lib/elixir/lib/version.ex#L495
   defmodule Parser do

@@ -138,18 +138,16 @@ defmodule HexSolver.Constraint do
         %Empty{}
 
       range.min == version ->
-        %{range | include_min: false}
+        Range.normalize(%{range | include_min: false})
 
       range.max == version ->
-        %{range | include_max: false}
+        Range.normalize(%{range | include_max: false})
 
       true ->
-        %Union{
-          ranges: [
-            %{range | max: version, include_max: false},
-            %{range | min: version, include_min: false}
-          ]
-        }
+        from_list([
+          %{range | max: version, include_max: false},
+          %{range | min: version, include_min: false}
+        ])
     end
   end
 
@@ -193,12 +191,7 @@ defmodule HexSolver.Constraint do
             }
         end
 
-      cond do
-        before_range == nil and after_range == nil -> %Empty{}
-        before_range == nil -> after_range
-        after_range == nil -> before_range
-        true -> %Union{ranges: [before_range, after_range]}
-      end
+      from_list(Enum.reject([before_range, after_range], &is_nil/1))
     else
       left
     end
@@ -270,25 +263,12 @@ defmodule HexSolver.Constraint do
           {left.max, left.include_max}
         end
 
-      cond do
-        intersect_min == nil and intersect_max == nil ->
-          # Open range
-          %Range{}
-
-        intersect_min == intersect_max ->
-          # There must be overlap since we already checked none of
-          # the ranges are strictly lower
-          true = intersect_include_min and intersect_include_max
-          intersect_min
-
-        true ->
-          %Range{
-            min: intersect_min,
-            max: intersect_max,
-            include_min: intersect_include_min,
-            include_max: intersect_include_max
-          }
-      end
+      Range.normalize(%Range{
+        min: intersect_min,
+        max: intersect_max,
+        include_min: intersect_include_min,
+        include_max: intersect_include_max
+      })
     end
   end
 
@@ -307,8 +287,8 @@ defmodule HexSolver.Constraint do
       constraint
     else
       case constraint do
-        %Range{min: ^version} = range -> %{range | include_min: true}
-        %Range{max: ^version} = range -> %{range | include_max: true}
+        %Range{min: ^version} = range -> Range.normalize(%{range | include_min: true})
+        %Range{max: ^version} = range -> Range.normalize(%{range | include_max: true})
         _ -> union([version, constraint])
       end
     end
@@ -323,8 +303,8 @@ defmodule HexSolver.Constraint do
       range
     else
       case range do
-        %Range{min: ^version} -> %{range | include_min: true}
-        %Range{max: ^version} -> %{range | include_max: true}
+        %Range{min: ^version} -> Range.normalize(%{range | include_min: true})
+        %Range{max: ^version} -> Range.normalize(%{range | include_max: true})
         _ -> union([range, version])
       end
     end
@@ -380,7 +360,7 @@ defmodule HexSolver.Constraint do
 
             true ->
               # Merge this constraint with previous, but only if they touch
-              List.replace_at(acc, 0, union(previous, constraint))
+              List.replace_at(acc, 0, union(to_range(previous), to_range(constraint)))
           end
         end)
         |> Enum.reverse()
@@ -556,9 +536,13 @@ defmodule HexSolver.Constraint do
 
   def any(), do: %Range{}
 
-  def from_list([]), do: %Empty{}
-  def from_list([single]), do: Range.normalize(single)
-  def from_list(acc), do: %Union{ranges: Enum.map(acc, &Range.normalize/1)}
+  def from_list(acc) do
+    case acc |> Enum.map(&Range.normalize/1) |> Enum.reject(&match?(%Empty{}, &1)) do
+      [] -> %Empty{}
+      [single] -> single
+      ranges -> %Union{ranges: ranges}
+    end
+  end
 
   @doc """
   Returns `true` if `left` is immediately next to, but not overlapping, `right`.
@@ -569,9 +553,10 @@ defmodule HexSolver.Constraint do
     left = to_range(left)
     right = to_range(right)
 
-    left.max == right.min and
-      ((left.include_max and not right.include_min) or
-         (not left.include_max and right.include_min))
+    (left.max == right.min and
+       ((left.include_max and not right.include_min) or
+          (not left.include_max and right.include_min))) or
+      successor_edges?(left, right)
   end
 
   def from_bounds(%Elixir.Version{} = lower, %Elixir.Version{} = upper) do
@@ -686,7 +671,14 @@ defmodule HexSolver.Constraint do
 
   defp edges_touch?(left, right) do
     (left.max != nil and left.max == right.min and (left.include_max or right.include_min)) or
-      (left.min != nil and left.min == right.max and (left.include_min or right.include_max))
+      (left.min != nil and left.min == right.max and (left.include_min or right.include_max)) or
+      successor_edges?(left, right) or successor_edges?(right, left)
+  end
+
+  # The minimum of `right` is the version that immediately follows the maximum of `left`
+  defp successor_edges?(left, right) do
+    left.include_max and right.include_min and left.max != nil and right.min != nil and
+      Range.predecessor(right.min) == left.max
   end
 
   defp pre_to_string([]), do: ""
