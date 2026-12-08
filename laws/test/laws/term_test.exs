@@ -121,10 +121,10 @@ defmodule HexSolver.TermLawsTest do
       exact HexSolverLaws.relation_optionals left right requires
       """
 
+    # Terms on the same package from different repos can satisfy each other, as a
+    # version selected from one repo satisfies a negative term for another repo.
     law satisfies_relation(left, right),
-      requires:
-        term?(left) and term?(right) and
-          repo(left) == repo(right),
+      requires: term?(left) and term?(right),
       ensures:
         Term.satisfies?(term(left), term(right)) ==
           (Term.relation(term(left), term(right)) == :subset),

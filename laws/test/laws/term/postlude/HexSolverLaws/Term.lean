@@ -976,13 +976,27 @@ def Rel.isDis : Rel → Bool
 @[simp] theorem rel_disjointB (x : Rel) : teqB x.term (.atom "disjoint") = x.isDis := by
   cases x <;> simp [Rel.term, Rel.isDis]
 
-theorem satisfies_code (r r' : Term) (a b : Term) (p o p' o' : Bool) (hr : RepoOK r) (hr' : RepoOK r') (e : teq r r')
+/-- `compatible_package?/2` returns a boolean on the terms `term/1` builds, whatever their repos. -/
+theorem compat_bool (r r' c c' : Term) (p o p' o' : Bool) (hr : RepoOK r) (hr' : RepoOK r') :
+    ∃ b, Elixir.HexSolver.Term.«compatible_package?/2» (tmT r c p o) (tmT r' c' p' o') = .ok (boolT b) := by
+  rcases hr with rfl | ⟨b, l, h, rfl⟩ <;> rcases hr' with rfl | ⟨b', l', h', rfl⟩ <;>
+    simp only [Elixir.HexSolver.Term.«compatible_package?/2», tmT, prT] <;> hs_maps <;> hs_skip <;>
+    simp [eq_bool]
+
+@[simp] theorem pr_name (r c : Term) : Term.getMapKeys [.atom "name"] (prT r c) = [fooT] := by
+  simp [Term.getMapKeys, prT]
+
+/-- The terms of the laws are on the same package, so `satisfies?/2` is whether `relation/3` returns
+`:subset`, whatever their repos. -/
+theorem satisfies_code (r r' : Term) (a b : Term) (p o p' o' : Bool) (hr : RepoOK r) (hr' : RepoOK r')
     (D : Dispatcher) (x : Rel)
     (hx : Elixir.HexSolver.Term.«relation/3» D (tmT r a p o) (tmT r' b p' o') .nil = .ok x.term) :
     Elixir.HexSolver.Term.«satisfies?/2» D (tmT r a p o) (tmT r' b p' o') = .ok (boolT x.isSub) := by
-  simp only [Elixir.HexSolver.Term.«satisfies?/2», Elixir.HexSolver.Term.«satisfies?/3», tm_struct,
-    compat_code r r' a b p o p' o' hr hr' e, hx, bind, Except.bind, eq_bool, rel_subsetB, rel_disjointB]
-  rfl
+  obtain ⟨c, hc⟩ := compat_bool r r' a b p o p' o' hr hr'
+  cases c <;>
+    simp only [Elixir.HexSolver.Term.«satisfies?/2», Elixir.HexSolver.Term.«satisfies?/3», tm_struct, hc, hx,
+      bind, Except.bind, pure, Except.pure, tm_range, pr_name, eq_bool, teqB_self, Except.orElse_true,
+      Except.orElse_false, boolT, Except.andAlso_true, rel_subsetB]
 
 theorem relation_subset (left right outcome : Term)
     (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
@@ -1078,12 +1092,9 @@ theorem satisfies_relation (left right : Term)
       Lynx.apply «satisfies_relation:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
   obtain ⟨_, requires⟩ := at_bound requires
   simp only [Lynx.apply_eq, «satisfies_relation:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hrepo⟩ := requires
+  obtain ⟨hl, hr⟩ := requires
   obtain ⟨r, c, a, p, o, rfl, hc, va, hrl⟩ := term_spec hl
   obtain ⟨r', c', b, p', o', rfl, hc', vb, hrr⟩ := term_spec hr
-  have e : teq r r' := by
-    simp only [«repo/1», bind, Except.bind, pure, Except.pure, eq_bool] at hrepo
-    simpa [teqB] using hrepo
   obtain ⟨K, ops⟩ := rel_ops a b va vb
   refine ⟨K + 1, fun depth hd => ?_⟩
   obtain ⟨h1, h2, h3, h4⟩ := ops depth (by omega)
@@ -1091,7 +1102,7 @@ theorem satisfies_relation (left right : Term)
   have ht := relation_code r r' a.term b.term p o p' o' (repo_spec hrl) _ true _ kw_nil _ hdo
   simp only [Lynx.apply_eq, «satisfies_relation:ensures/2», term_code _ _ _ _ _ hc, term_code _ _ _ _ _ hc', TI.term,
     bind, Except.bind, Elixir.HexSolver.Term.«relation/2»,
-    satisfies_code r r' a.term b.term p o p' o' (repo_spec hrl) (repo_spec hrr) e _ _ ht, ht, eq_bool, rel_subsetB, rel_disjointB,
+    satisfies_code r r' a.term b.term p o p' o' (repo_spec hrl) (repo_spec hrr) _ _ ht, ht, eq_bool, rel_subsetB, rel_disjointB,
     teqB_self]
   rfl
 
