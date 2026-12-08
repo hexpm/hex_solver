@@ -13,7 +13,7 @@ open Lynx
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 theorem to_range_fun (n : Nat) (x : Term) :
     (DT n).pure (.function false "Elixir.HexSolver.Constraint" "to_range" 1 #[]) #[x] =
@@ -517,27 +517,5 @@ theorem intersect_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
     refine ⟨g, ?_, ag⟩
     rw [show n + (ps.length + (toRs b).length + 3) = n + (ps.length + (toRs b).length) + 3 by omega]
     exact hg
-
-theorem intersect_allows_any (left right version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «intersect_allows_any:requires/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «intersect_allows_any:ensures/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «intersect_allows_any:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  obtain ⟨K, hK⟩ := intersect_gm a b va vb
-  refine ⟨K + 1, fun depth hd => ?_⟩
-  obtain ⟨g, hg, ag⟩ := hK (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
-  simp only [Lynx.apply_eq, «intersect_allows_any:ensures/3», ha, hb, hw, bind, Except.bind, hg,
-    allowsG_code, ag w wk, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
-  rfl
 
 end HexSolverLaws

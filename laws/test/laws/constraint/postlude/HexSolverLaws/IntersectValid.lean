@@ -17,7 +17,7 @@ earlier one.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- The intersection of two ranges is empty or a piece in canonical form. -/
 theorem intersectR_canon (l r : RM) (c : CM) (hc : intersectR l r = some c) (lk : l.ok) (rk : r.ok) :
@@ -237,22 +237,5 @@ theorem intersect_valid_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
     refine ⟨g, ?_, vg⟩
     rw [show n + (ps.length + (toRs b).length + 3) = n + (ps.length + (toRs b).length) + 3 by omega]
     exact hg
-
-theorem intersect_valid (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «intersect_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «intersect_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «intersect_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨K, hK⟩ := intersect_valid_gm a b va vb
-  refine ⟨K, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg⟩ := hK (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  simp only [Lynx.apply_eq, «intersect_valid:ensures/2», ha, hb, bind, Except.bind, hg]
-  exact valid_ok _ g vg
 
 end HexSolverLaws

@@ -2,7 +2,7 @@ module
 
 public import Lynx
 public import HexSolverLaws.Versions
-public import Elixir.HexSolver.ConstraintLawsTest
+public import Elixir.HexSolverLaws.Constraints
 public import Elixir.HexSolver.Constraints.Range
 public import Elixir.Enum
 public import Elixir.List
@@ -24,7 +24,7 @@ the smallest pre-release and every pre-release sorts below no pre-release, so
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 abbrev VS := Int × Int × Int × Term
 

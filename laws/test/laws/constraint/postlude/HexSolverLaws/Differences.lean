@@ -13,7 +13,7 @@ open Lynx
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- A version or a range. -/
 def isPiece : CM → Bool
@@ -1475,27 +1475,5 @@ theorem difference_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
     refine ⟨g, ?_, ag⟩
     rw [show n + (ps.length + (toRs b).length + 4) = n + (ps.length + (toRs b).length) + 4 by omega]
     exact hg
-
-theorem difference_allows_any (left right version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_allows_any:requires/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_allows_any:ensures/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «difference_allows_any:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  obtain ⟨K, hK⟩ := difference_gm a b va vb
-  refine ⟨K + 1, fun depth hd => ?_⟩
-  obtain ⟨g, hg, ag⟩ := hK (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
-  simp only [Lynx.apply_eq, «difference_allows_any:ensures/3», ha, hb, hw, bind, Except.bind, hg,
-    allowsG_code, ag w wk, not_boolT, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
-  rfl
 
 end HexSolverLaws

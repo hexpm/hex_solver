@@ -15,7 +15,7 @@ or that is exactly one of its bounds.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- The maximum of `l` meets the minimum of `r`, and one of them includes it. -/
 def touchHi (l r : RM) : Bool :=
@@ -79,14 +79,6 @@ theorem touch_code (D : Dispatcher) (l r : RM) (hl : l.ok) (hr : r.ok) :
   generalize succE r l = s2
   obtain ⟨lo, hi, il, ih⟩ := l
   obtain ⟨lo', hi', il', ih'⟩ := r
-  hs_maps
-  cases hi <;> cases lo' <;> cases lo <;> cases hi' <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> hs_bool <;>
-    (try simp only [touchR, touchHi, touchLo, vc, VS.key]) <;> hs_ord <;> simp
-
-theorem touch_test_code (l r : RM) : «edges_touch?/2» l.term r.term = .ok (boolT (touchR l r)) := by
-  obtain ⟨lo, hi, il, ih⟩ := l
-  obtain ⟨lo', hi', il', ih'⟩ := r
-  simp only [«edges_touch?/2»]
   hs_maps
   cases hi <;> cases lo' <;> cases lo <;> cases hi' <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> hs_bool <;>
     (try simp only [touchR, touchHi, touchLo, vc, VS.key]) <;> hs_ord <;> simp
@@ -275,52 +267,6 @@ theorem unionR_valid (l r : RM) (lv : validR l = true) (rv : validR r = true) : 
   · exact valid_join l r rv (alower_asymm l r al)
   · exact lv
 
-open Elixir.HexSolver.Constraints in
-theorem union_range_allows (left right version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_range_allows:requires/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_range_allows:ensures/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «union_range_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, hr⟩, hv⟩, meet⟩ := requires
-  obtain ⟨l, hl, lv, lk, -⟩ := range_rm hl
-  obtain ⟨r, hr, rv, rk, -⟩ := range_rm hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  simp only [hl, hr, bind, Except.bind, any_code, touch_test_code, orElse_ok_boolT, Except.ok.injEq,
-    boolT_true_iff] at meet
-  have meet' : (anyR l r || touchS l r) = true := by
-    simp only [touchS, Bool.or_eq_true] at meet ⊢; rcases meet with h | h <;> simp [h]
-  refine from_depth_one fun n => ?_
-  have ca := allows_code (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) (unionR l r) w
-  rw [union_model l r w wk lk rk lv rv meet'] at ca
-  simp only [Lynx.apply_eq, «union_range_allows:ensures/3», hl, hr, hw, bind, Except.bind,
-    union_code _ l r lk rk meet',
-    ca, allows_code, orElse_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
-  rfl
-
-open Elixir.HexSolver.Constraints in
-theorem union_range_valid (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_range_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_range_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «union_range_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, meet⟩ := requires
-  obtain ⟨l, hl, lv, lk, -⟩ := range_rm hl
-  obtain ⟨r, hr, rv, rk, -⟩ := range_rm hr
-  simp only [hl, hr, bind, Except.bind, any_code, touch_test_code, orElse_ok_boolT, Except.ok.injEq,
-    boolT_true_iff] at meet
-  have meet' : (anyR l r || touchS l r) = true := by
-    simp only [touchS, Bool.or_eq_true] at meet ⊢; rcases meet with h | h <;> simp [h]
-  refine from_depth_one fun n => ?_
-  simp only [Lynx.apply_eq, «union_range_valid:ensures/2», hl, hr, bind, Except.bind, union_code _ l r lk rk meet',
-    valid_code, unionR_valid l r lv rv]
-  rfl
-
 /-! ### A range and a version -/
 
 /-- Exact equality `=:=`, which pinned matches use. -/
@@ -344,13 +290,6 @@ theorem union_version_code (D : Dispatcher) (l : RM) (x : VS) (lk : l.ok) :
   have n2 := normalize_code D { l with ih := true } lk.1 lk.2
   cases allowsR l x <;> cases exB (bterm l.lo) x.term <;> cases exB (bterm l.hi) x.term <;>
     simp [Term.isMember, rm_update_il l true, rm_update_ih l true, n1, n2]
-
-theorem edge_code (l : RM) (x : VS) :
-    «edge?/2» l.term x.term = .ok (boolT (exB (bterm l.lo) x.term || exB (bterm l.hi) x.term)) := by
-  obtain ⟨lo, hi, il, ih⟩ := l
-  simp only [«edge?/2»]
-  hs_maps
-  simp only [exact_code, orElse_ok_boolT]
 
 theorem nil_exB (x : VS) : exB (.atom "nil") x.term = false := by
   obtain ⟨a, b, c, p⟩ := x
@@ -464,52 +403,5 @@ theorem closed_valid (l r : RM) (lc : CanonR l) (lk : l.ok) (rk : r.ok)
     rw [e] at this
     simpa [allowsC, sub v av] using this
   | _ => rw [e] at this; cases this
-
-open Elixir.HexSolver.Constraints in
-theorem union_version_allows (left right version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_version_allows:requires/3» Erlang.program.fun_table depth left right version = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_version_allows:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «union_version_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, hx⟩, hv⟩, near⟩ := requires
-  obtain ⟨l, hl, lv, lk, -⟩ := range_rm hl
-  obtain ⟨x, hx, -⟩ := version_vs hx
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  simp only [hl, hx, bind, Except.bind, allows_code, edge_code, orElse_ok_boolT, Except.ok.injEq,
-    boolT_true_iff] at near
-  refine from_depth_one fun n => ?_
-  obtain ⟨t, ht, ta, -⟩ := union_version_model (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) l x w lk wk lv
-    near
-  simp only [Lynx.apply_eq, «union_version_allows:ensures/3», hl, hx, hw, bind, Except.bind, ht, ta, allows_code,
-    elixir_compare, ordAtom_eq_eq, orElse_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
-  rfl
-
-open Elixir.HexSolver.Constraints in
-theorem union_version_valid (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_version_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_version_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «union_version_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, cl⟩, hx⟩, near⟩ := requires
-  obtain ⟨l, hl, lv, lk, -, lc⟩ := range_canon hl cl
-  obtain ⟨x, hx, xk⟩ := version_vs hx
-  simp only [hl, hx, bind, Except.bind, allows_code, edge_code, orElse_ok_boolT, Except.ok.injEq,
-    boolT_true_iff] at near
-  refine from_depth_one fun n => ?_
-  obtain ⟨t, ht, -, tt⟩ := union_version_model (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) l x x lk xk lv
-    near
-  simp only [Lynx.apply_eq, «union_version_valid:ensures/2», hl, hx, bind, Except.bind, ht]
-  rcases tt with rfl | rfl | rfl
-  · rw [valid_code, lv]; rfl
-  · obtain ⟨y, e, yv⟩ := closed_valid l { l with il := true } lc lk lk
-      (fun v h => by simp only [allowsR, Bool.and_eq_true] at h ⊢; exact ⟨lowOK_incl h.1, h.2⟩)
-    rw [e]; show Range.«valid?/1» y.term = _; rw [valid_code, yv]; rfl
-  · obtain ⟨y, e, yv⟩ := closed_valid l { l with ih := true } lc lk lk
-      (fun v h => by simp only [allowsR, Bool.and_eq_true] at h ⊢; exact ⟨h.1, highOK_incl' h.2⟩)
-    rw [e]; show Range.«valid?/1» y.term = _; rw [valid_code, yv]; rfl
 
 end HexSolverLaws

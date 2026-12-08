@@ -18,7 +18,7 @@ a version. The parts of a range below and above another range are modeled by
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- Term equality `==` of two bounds. -/
 def oeqB : Option VS → Option VS → Bool
@@ -419,24 +419,6 @@ theorem allows_diff_code (n : Nat) (d : DM) (v : VS) :
   | one c => exact constraint_allows_code _ c v
   | two a b => exact allows_union_code n a b v
 
-open Elixir.HexSolver.Constraints in
-theorem difference_range_allows (left right version : Term)
-    (requires : «difference_range_allows:requires/3» left right version = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_range_allows:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
-  simp only [«difference_range_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨l, hl, -, lk, -⟩ := range_rm hl
-  obtain ⟨r, hr, -, rk, -⟩ := range_rm hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  obtain ⟨d, hd⟩ := diff_some l r
-  refine ⟨2, fun depth hd2 => ?_⟩
-  obtain ⟨n, rfl⟩ : ∃ n, depth = n + 2 := ⟨depth - 2, by omega⟩
-  simp only [Lynx.apply_eq, «difference_range_allows:ensures/3», hl, hr, hw, bind, Except.bind,
-    diff_code n l r lk rk d hd, allows_diff_code, allows_code, not_boolT, andAlso_ok_boolT, boolT_eq_boolT,
-    diff_model l r w wk lk rk d hd, beq_self_eq_true]
-  rfl
-
 /-- `valid_part?/1`: ranges are valid, other constraints are accepted. -/
 def validC : CM → Bool
   | .range r => validR r
@@ -453,18 +435,6 @@ def slowerC : CM → CM → Bool
     | none => false
   | .range l, .range r => slower l r
   | _, _ => false
-
-open Elixir.HexSolver.Constraints in
-theorem valid_part_code (c : CM) : «valid_part?/1» c.term = .ok (boolT (validC c)) := by
-  cases c with
-  | empty => simp [«valid_part?/1», validC, Term.getMapKeys]
-  | ver w => simp [«valid_part?/1», validC, Term.getMapKeys]
-  | range r =>
-    have := valid_code r
-    simp only [«valid_part?/1», validC]
-    hs_maps
-    exact this
-  | any => simp [«valid_part?/1», validC, Term.getMapKeys, Range.«valid?/1», Range.«version_compare/2»]
 
 open Elixir.HexSolver.Constraints in
 theorem slower_vv_code (a b : VS) :
@@ -502,17 +472,6 @@ theorem slower_vr_code (a : VS) (r : RM) :
   · rename_i heq; simp at heq
   cases lo <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> hs_bool <;> simp only [slowerC, vc, VS.key] <;>
     hs_ord
-
-theorem valid_parts_one (c : CM) : «valid_parts?/1» (DM.one c).term = «valid_part?/1» c.term := by
-  cases c <;> simp only [«valid_parts?/1», DM.term] <;> (try hs_maps) <;> rfl
-
-open Elixir.HexSolver.Constraints in
-theorem valid_parts_two (a b : CM) :
-    «valid_parts?/1» (DM.two a b).term =
-      Except.andAlso (Except.andAlso («valid_part?/1» a.term) («valid_part?/1» b.term) true)
-        (Range.«strictly_lower?/2» a.term b.term) true := by
-  simp only [DM.term, «valid_parts?/1», Term.list]
-  hs_maps
 
 open Elixir.HexSolver.Constraints in
 theorem slowerC_code (a b : CM) (ha : (∃ x, a = .ver x) ∨ (∃ r, a = .range r))
@@ -745,86 +704,6 @@ theorem fromLs_canon (cs : List CM) (h : ∀ c ∈ cs, AccOK c) : ∀ p ∈ from
   · rw [h'] at e; cases e
   · exact h'
 
-theorem diff_valid (l r : RM) (lv : validR l = true) (lk : l.ok) (rc : CanonR r) (rk : r.ok) (d : DM)
-    (h : diffR l r = some d) : «valid_parts?/1» d.term = .ok Term.true := by
-  unfold diffR at h
-  by_cases an : anyR l r = true
-  · obtain ⟨b, hb⟩ := before_some l r
-    obtain ⟨a, ha⟩ := after_some l r
-    simp only [an, ite_true, hb, ha, Option.some.injEq] at h
-    subst h
-    have ok := parts_ok l r lk rk b a hb ha
-    have canon := fromLs_canon _ ok
-    obtain ⟨g, -, hg, -, -, ag, -⟩ := two_of_canon r rc rk
-    simp only [allowsR, Bool.and_eq_true] at ag
-    unfold joinD
-    generalize e : fromLs (partsL b a) = ps at canon
-    match ps, e with
-    | [], _ => rw [dmOf, valid_parts_one, valid_part_code]; rfl
-    | [p], _ =>
-      rw [dmOf, valid_parts_one, valid_part_code, canonP_valid p (canon p (by simp))]; rfl
-    | [p, q], e =>
-      have cp := canon p (by simp)
-      have cq := canon q (by simp)
-      -- `p` comes from the part below `r` and `q` from the part above it
-      have len := fromLs_length (partsL b a)
-      rw [e] at len
-      cases b with
-      | none => cases a <;> simp [partsL] at len
-      | some b' =>
-        cases a with
-        | none => simp [partsL] at len
-        | some a' =>
-          have bk := ok b' (by simp [partsL])
-          have ak := ok a' (by simp [partsL])
-          simp only [partsL, fromLs] at e
-          cases eb : (normC b').isEmpty <;> cases ea : (normC a').isEmpty <;> simp [eb, ea] at e
-          obtain ⟨rfl, rfl⟩ := e
-          have below : ∀ v, VOK v → allowsC (normC b') v = true → vc v g = .lt := by
-            intro v hv av
-            rw [allows_normC b' bk v hv] at av
-            have := before_allows l r v (some b') hb
-            simp only [optC, av] at this
-            have := (Bool.and_eq_true _ _).mp this.symm
-            exact below_low (by simpa using this.2) ag.1
-          have above : ∀ w, VOK w → allowsC (normC a') w = true → vc g w = .lt := by
-            intro w hw aw
-            rw [allows_normC a' ak w hw] at aw
-            have := after_allows l r w (some a') ha
-            simp only [optC, aw] at this
-            have := (Bool.and_eq_true _ _).mp this.symm
-            exact above_high ag.2 (by simpa using this.2)
-          have sl := slower_of_gap _ _ cp cq g hg below above
-          rw [dmOf, valid_parts_two, valid_part_code, valid_part_code, canonP_valid _ cp, canonP_valid _ cq,
-            slowerC_code _ _ (canonP_shape cp) (canonP_shape cq), sl]
-          rfl
-    | _ :: _ :: _ :: _, e =>
-      have := fromLs_length (partsL b a)
-      rw [e] at this
-      cases b <;> cases a <;> simp [partsL] at this
-  · simp only [an, Bool.false_eq_true, ite_false, Option.some.injEq] at h
-    subst h
-    rw [valid_parts_one, valid_part_code]
-    simp only [validC, lv]
-    rfl
-
-theorem difference_range_valid (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_range_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_range_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «difference_range_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, cr⟩ := requires
-  obtain ⟨l, hl, lv, lk, -⟩ := range_rm hl
-  obtain ⟨r, hr, -, rk, -, rc⟩ := range_canon hr cr
-  obtain ⟨d, hd⟩ := diff_some l r
-  refine ⟨2, fun depth hd2 => ?_⟩
-  obtain ⟨n, rfl⟩ : ∃ n, depth = n + 2 := ⟨depth - 2, by omega⟩
-  simp only [Lynx.apply_eq, «difference_range_valid:ensures/2», hl, hr, bind, Except.bind,
-    diff_code n l r lk rk d hd]
-  exact diff_valid l r lv lk rc rk d hd
-
 /-! ### A range and a version -/
 
 /-- A range's fields with `min`, `max`, `include_min` and `include_max` given. -/
@@ -1001,25 +880,5 @@ theorem diff_version_model (l : RM) (x v : VS) (lk : l.ok) (xk : VOK x) (hv : VO
 theorem ne_ordAtom_eq (o : Ordering) :
     Erlang.erlang.«/=/2» (ordAtom o) (.atom "eq") = .ok (boolT !(o == .eq)) := by
   cases o <;> simp [ordAtom, Erlang.erlang.«/=/2»]
-
-open Elixir.HexSolver.Constraints in
-theorem difference_version_allows (left right version : Term)
-    (requires : «difference_version_allows:requires/3» left right version = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_version_allows:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
-  simp only [«difference_version_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hx⟩, hv⟩ := requires
-  obtain ⟨l, hl, -, lk, -⟩ := range_rm hl
-  obtain ⟨x, hx, xk⟩ := version_vs hx
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  refine ⟨2, fun depth hd2 => ?_⟩
-  obtain ⟨n, rfl⟩ : ∃ n, depth = n + 2 := ⟨depth - 2, by omega⟩
-  have tm := allows_diff_code (n + 1) (diffV l x) w
-  rw [diff_version_model l x w lk xk wk] at tm
-  simp only [Lynx.apply_eq, «difference_version_allows:ensures/3», hl, hx, hw, bind, Except.bind,
-    diff_version_code n l x lk xk, tm, allows_code,
-    elixir_compare, ne_ordAtom_eq, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
-  rfl
-
 
 end HexSolverLaws

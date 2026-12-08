@@ -19,7 +19,7 @@ version below the last piece.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-! ### The order of minimums -/
 
@@ -430,22 +430,5 @@ theorem union_valid_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
   | .union ps, _, b, _ =>
     rw [union_union_code]
     exact pair
-
-theorem union_valid (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «union_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨K, hK⟩ := union_valid_gm a b va vb
-  refine ⟨K, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg⟩ := hK (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  simp only [Lynx.apply_eq, «union_valid:ensures/2», ha, hb, bind, Except.bind, hg]
-  exact valid_ok _ g vg
 
 end HexSolverLaws

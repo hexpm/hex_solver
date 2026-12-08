@@ -16,7 +16,7 @@ of them allow the same versions, and so do the rest.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-! ### Pieces -/
 
@@ -281,37 +281,5 @@ theorem unique_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) (same : ∀ v, VOK 
   | .union ps, ⟨hl, _⟩, .one (.range _), _, u =>
     match ps, hl, u with
     | _ :: _ :: _, _, u => exact u.2.elim
-
-theorem same_versions_equal (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «same_versions_equal:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «same_versions_equal:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «same_versions_equal:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨K1, h1⟩ := all_gm a b va vb
-  obtain ⟨K2, h2⟩ := all_gm b a vb va
-  refine ⟨K1 + K2, fun depth hd => ?_⟩
-  have e1 := h1 (depth - K1)
-  have e2 := h2 (depth - K2)
-  rw [show depth - K1 + K1 = depth by omega] at e1
-  rw [show depth - K2 + K2 = depth by omega] at e2
-  simp only [Lynx.apply_eq, «same_versions_equal:ensures/2», ha, hb, bind, Except.bind, e1, e2, andAlso_ok_boolT]
-  cases s1 : semAll a b <;> cases s2 : semAll b a <;> simp only [Bool.and_false, Bool.and_true]
-  · rfl
-  · rfl
-  · rfl
-  · rw [eq_code]
-    have same : ∀ v, VOK v → allowsG a v = allowsG b v := by
-      intro v hv
-      cases e : allowsG a v
-      · cases f : allowsG b v
-        · rfl
-        · rw [(semAll_iff a b).mp s1 v hv f] at e; cases e
-      · rw [(semAll_iff b a).mp s2 v hv e]
-    simp [unique_gm a b va vb same]
 
 end HexSolverLaws

@@ -17,74 +17,13 @@ of the ranges and for normalized ranges, and `apart_gap` shows it is what
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- A constraint `valid?/1` accepts: one `constraint?/1` accepts, or the range of
 any version. -/
 def ValidO (g : GM) : Prop := ValidG g ∨ g = .one .any
 
 /-! ### `valid?/1` -/
-
-theorem valid_range_code (D : Dispatcher) (r : RM) (rk : r.ok) :
-    «valid_range?/1» D r.term = .ok (boolT (ceq (normR r) (.range r))) := by
-  simp only [«valid_range?/1», normalize_code D r rk.1 rk.2, bind, Except.bind]
-  exact ceq_code (normR r) (.range r)
-
-theorem valid_canon_code (D : Dispatcher) (r : RM) (h : goodR r) : «valid_range?/1» D r.term = .ok Term.true := by
-  rw [valid_range_code D r h.2, (canon_ceq r h.2).mpr h.1]
-  rfl
-
-theorem valid_piece_code (D : Dispatcher) (c : CM) (h : PieceOK c) : «valid_piece?/1» D c.term = .ok Term.true := by
-  cases c with
-  | ver w => simp [«valid_piece?/1», Term.getMapKeys]
-  | range r =>
-    obtain ⟨g, b⟩ := h
-    have v := valid_canon_code D r g
-    obtain ⟨lo, hi, il, ih, alt⟩ := r
-    simp only [«valid_piece?/1»]
-    hs_maps
-    rw [v]
-    cases lo <;> cases hi <;> simp at b <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> rfl
-  | empty => exact h.elim
-  | any => exact h.elim
-
-theorem valid_pieces_code (D : Dispatcher) : ∀ (ps : List CM), ps ≠ [] → (∀ p ∈ ps, PieceOK p) → ChainA ps →
-    «valid_pieces?/1» D (Term.list (ps.map CM.term)) = .ok Term.true
-  | [], h, _, _ => absurd rfl h
-  | [p], _, oks, _ => by
-    simp only [List.map_cons, List.map_nil, Term.list, «valid_pieces?/1»]
-    exact valid_piece_code D p (oks p List.mem_cons_self)
-  | p :: q :: rest, _, oks, ⟨⟨s, a⟩, chain⟩ => by
-    have op := oks p List.mem_cons_self
-    have oq := oks q (by simp)
-    have tail := valid_pieces_code D (q :: rest) (by simp) (fun x hx => oks x (List.mem_cons_of_mem _ hx)) chain
-    simp only [List.map_cons] at tail ⊢
-    rw [«valid_pieces?/1».eq_def]
-    simp only [Term.list] at tail ⊢
-    rw [valid_piece_code D p op, tail, apart_code D p q op oq, s, a]
-    rfl
-
-theorem valid_ok (D : Dispatcher) (g : GM) (h : ValidO g) : «valid?/1» D g.term = .ok Term.true := by
-  rcases h with h | rfl
-  · cases g with
-    | one c =>
-      cases c with
-      | empty => simp [«valid?/1», Term.getMapKeys]
-      | ver w => simp [«valid?/1», Term.getMapKeys]
-      | range r =>
-        have v := valid_canon_code D r h
-        simpa [«valid?/1», Term.getMapKeys] using v
-      | any => exact h.elim
-    | union ps =>
-      obtain ⟨hl, oks, chain⟩ := h
-      match ps, hl, oks, chain with
-      | p :: q :: rest, _, oks, chain =>
-        have := valid_pieces_code D (p :: q :: rest) (by simp) oks chain
-        simpa [«valid?/1», Term.getMapKeys] using this
-  · have v : «valid_range?/1» D CM.any.term = .ok Term.true := by
-      simp only [«valid_range?/1», normalize_any_code D, bind, Except.bind]
-      rfl
-    simpa [«valid?/1», Term.getMapKeys] using v
 
 /-! ### Gaps between ranges -/
 

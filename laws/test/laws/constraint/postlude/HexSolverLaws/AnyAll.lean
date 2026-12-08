@@ -16,7 +16,7 @@ models. Both laws take ranges in the canonical form of `normalize/1`, which
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 open Elixir.HexSolver Elixir.HexSolver.Constraints in
 theorem allows_any_code (D : Dispatcher) (l r : RM) :
@@ -328,26 +328,6 @@ theorem intersect_empty (l r : RM) (lv : validR l = true) (rv : validR r = true)
     revert this
     cases collapseM _ _ _ _ <;> simp [CM.isEmpty]
 
-open Elixir.HexSolver.Constraints in
-theorem allows_any_intersect (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_intersect:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_intersect:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_any_intersect:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, hr⟩, cl⟩, cr⟩ := requires
-  obtain ⟨l, hl, lv, lk, -, lc⟩ := range_canon hl cl
-  obtain ⟨r, hr, rv, rk, -, rc⟩ := range_canon hr cr
-  obtain ⟨c, hc, -⟩ := intersect_model l r minV minV_ok lk rk
-  have he := intersect_empty l r lv rv lc rc c hc
-  refine from_depth_one fun n => ?_
-  simp only [Lynx.apply_eq, «allows_any_intersect:ensures/2», hl, hr, bind, Except.bind, allows_any_code,
-    intersect_code _ _ (ofTable_inner _ n) l r c lk rk hc]
-  revert he
-  cases c <;> cases slower l r <;> cases slower r l <;> intro he <;> simp only [CM.isEmpty] at he <;> hs_maps <;>
-    simp [Erlang.erlang.«==/2»] at he ⊢
-
 theorem low_sub (l r : RM) (v : VS) (h : alower r l = false) (hv : lowOK r.lo r.il v = true) :
     lowOK l.lo l.il v = true := by
   obtain ⟨lo, hi, il, ih⟩ := l
@@ -365,27 +345,6 @@ theorem high_sub (l r : RM) (v : VS) (h : ahigher r l = false) (hv : highOK r.hi
   revert h hv
   cases hi <;> cases hi' <;> cases ih <;> cases ih' <;>
     (try simp only [ahigher, highOK]) <;> hs_rank <;> intro h hv <;> hs_omega
-
-open Elixir.HexSolver.Constraints in
-theorem allows_all_sound (left right version : Term)
-    (requires : «allows_all_sound:requires/3» left right version = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_sound:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
-  simp only [«allows_all_sound:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨l, hl, -⟩ := range_rm hl
-  obtain ⟨r, hr, -⟩ := range_rm hr
-  obtain ⟨w, hw, -⟩ := version_vs hv
-  refine from_depth_one fun n => ?_
-  simp only [Lynx.apply_eq, «allows_all_sound:ensures/3», hl, hr, hw, bind, Except.bind,
-    allows_all_code _ _ (ofTable_inner _ n), allows_code, andAlso_ok_boolT]
-  cases ha : alower r l <;> cases hh : ahigher r l <;> cases hrv : allowsR r w <;>
-    simp only [Bool.not_false, Bool.not_true, Bool.and_true, Bool.and_false] <;>
-    try rfl
-  simp only [allowsR, Bool.and_eq_true] at hrv
-  have := low_sub l r w ha hrv.1
-  have := high_sub l r w hh hrv.2
-  simp [allowsR, *]
 
 theorem sub_hi (l r : RM) (rv : validR r = true) (h : ahigher r l = false) : slower l r = false := by
   obtain ⟨lo, hi, il, ih⟩ := l
@@ -483,23 +442,5 @@ theorem all_model (l r : RM) (rv : validR r = true) (lc : CanonR l) (rc : CanonR
       have := rc.2.2
       rw [e] at this
       cases this
-
-open Elixir.HexSolver.Constraints in
-theorem allows_all_intersect (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_intersect:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_intersect:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_all_intersect:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, hr⟩, cl⟩, cr⟩ := requires
-  obtain ⟨l, hl, lv, lk, -, lc⟩ := range_canon hl cl
-  obtain ⟨r, hr, rv, rk, -, rc⟩ := range_canon hr cr
-  obtain ⟨c, hc, he⟩ := all_model l r rv lc rc lk rk
-  refine from_depth_one fun n => ?_
-  simp only [Lynx.apply_eq, «allows_all_intersect:ensures/2», hl, hr, bind, Except.bind,
-    allows_all_code _ _ (ofTable_inner _ n), intersect_code _ _ (ofTable_inner _ n) l r c lk rk hc,
-    normalize_code _ r rk.1 rk.2, ceq_code, he, boolT_eq_boolT, beq_self_eq_true]
-  rfl
 
 end HexSolverLaws

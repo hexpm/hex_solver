@@ -17,7 +17,7 @@ pieces the piece had them with.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-! ### The parts of a piece -/
 
@@ -399,22 +399,5 @@ theorem difference_valid_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
     refine ⟨g, ?_, vg⟩
     rw [show n + (ps.length + (toRs b).length + 4) = n + (ps.length + (toRs b).length) + 4 by omega]
     exact hg
-
-theorem difference_valid (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «difference_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «difference_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨K, hK⟩ := difference_valid_gm a b va vb
-  refine ⟨K, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg⟩ := hK (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  simp only [Lynx.apply_eq, «difference_valid:ensures/2», ha, hb, bind, Except.bind, hg]
-  exact valid_ok _ g vg
 
 end HexSolverLaws

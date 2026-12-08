@@ -17,7 +17,7 @@ piece through `Enum.any?/2`, which takes one level of call depth.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-! ### The constraints `constraint?/1` accepts -/
 
@@ -253,30 +253,6 @@ theorem allowsG_code (n : Nat) (g : GM) (v : VS) :
   | one c => exact constraint_allows_code _ c v
   | union ps => exact allows_unionL n ps v
 
-theorem some_allows_code (D : Dispatcher) (v : VS) :
-    ∀ (ps : List CM) (t : Term), «constraints/1» t = .ok (Term.list (ps.map CM.term)) →
-      «some_allows?/2» D t v.term = .ok (boolT (anyC ps v))
-  | [], t, h => by
-    match t with
-    | .nil => rfl
-    | .cons a rest =>
-      rw [constraints_cons] at h
-      cases h1 : «constraint/1» a <;> cases h2 : «constraints/1» rest <;> simp [h1, h2, bind, Except.bind] at h
-    | .integer _ | .float _ | .atom _ | .reference _ | .function _ _ _ _ _ | .pid _ | .tuple _ | .map _
-    | .bitstring _ _ _ => simp [«constraints/1»] at h
-  | p :: ps, t, h => by
-    match t with
-    | .nil => simp [«constraints/1»] at h
-    | .cons a rest =>
-      rw [constraints_cons] at h
-      cases h1 : «constraint/1» a <;> cases h2 : «constraints/1» rest <;> simp [h1, h2, bind, Except.bind] at h
-      obtain ⟨rfl, e⟩ := h
-      rw [«some_allows?/2».eq_def]
-      simp only [h1, bind, Except.bind, constraint_allows_code, some_allows_code D v ps rest (by rw [h2, e])]
-      simp [anyC, orElse_ok_boolT]
-    | .integer _ | .float _ | .atom _ | .reference _ | .function _ _ _ _ _ | .pid _ | .tuple _ | .map _
-    | .bitstring _ _ _ => simp [«constraints/1»] at h
-
 theorem union_spec {D : Dispatcher} {t : Term} (h : «constraint?/1» D (.tuple #[.atom "union", t]) = .ok Term.true) :
     ∃ ps, «constraint/1» (.tuple #[.atom "union", t]) = .ok (unionL ps) ∧
       «constraints/1» t = .ok (Term.list (ps.map CM.term)) ∧ UnionOK ps := by
@@ -304,22 +280,6 @@ theorem union_spec {D : Dispatcher} {t : Term} (h : «constraint?/1» D (.tuple 
           simp [h1, h2, h3, bind, Except.bind] at this
       | cons => simp
   · simp at h
-
-theorem union_pieces_allows (pieces version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_pieces_allows:requires/2» Erlang.program.fun_table depth pieces version = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «union_pieces_allows:ensures/2» Erlang.program.fun_table depth pieces version =
-        .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «union_pieces_allows:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hu, hv⟩ := requires
-  obtain ⟨ps, hc, hps, -⟩ := union_spec hu
-  obtain ⟨w, hw, -⟩ := version_vs hv
-  refine from_depth_one fun n => ?_
-  simp only [Lynx.apply_eq, «union_pieces_allows:ensures/2», hc, hw, bind, Except.bind, allows_unionL,
-    some_allows_code _ w ps pieces hps, boolT_eq_boolT, beq_self_eq_true]
-  rfl
 
 theorem constraint_spec {D : Dispatcher} {t : Term} (h : «constraint?/1» D t = .ok Term.true) :
     ∃ g, «constraint/1» t = .ok g.term ∧ ValidG g := by

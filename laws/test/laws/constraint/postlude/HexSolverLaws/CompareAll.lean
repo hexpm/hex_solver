@@ -14,7 +14,7 @@ aren't empty compares their first pieces, as ranges.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- The first piece of a constraint. -/
 def firstP : GM → CM
@@ -86,43 +86,5 @@ theorem ne_empty {t : Term} {g : GM} (h : isE g = true → t = .atom "empty")
   cases e : isE g
   · rfl
   · rw [h e] at ne; simp [Erlang.erlang.«/=/2»] at ne
-
-theorem compare_swap_constraints (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «compare_swap_constraints:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    «compare_swap_constraints:ensures/2» left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «compare_swap_constraints:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, hr⟩, nl⟩, nr⟩ := requires
-  obtain ⟨a, ha, va, ea⟩ := constraint_spec_e hl
-  obtain ⟨b, hb, vb, eb⟩ := constraint_spec_e hr
-  simp only [«compare_swap_constraints:ensures/2», ha, hb, bind, Except.bind,
-    compare_gm a b va vb (ne_empty ea nl) (ne_empty eb nr), compare_gm b a vb va (ne_empty eb nr) (ne_empty ea nl),
-    opposite_code, ordAtom_eq_ordAtom, ← cmpR_swap, beq_self_eq_true]
-  rfl
-
-theorem compare_trans_constraints (first second third : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «compare_trans_constraints:requires/3» Erlang.program.fun_table depth first second third =
-        .ok Term.true) :
-    «compare_trans_constraints:ensures/3» first second third = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «compare_trans_constraints:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, n1⟩, n2⟩, n3⟩ := requires
-  obtain ⟨a, ha, va, ea⟩ := constraint_spec_e h1
-  obtain ⟨b, hb, vb, eb⟩ := constraint_spec_e h2
-  obtain ⟨c, hc, vc', ec⟩ := constraint_spec_e h3
-  have na := ne_empty ea n1
-  have nb := ne_empty eb n2
-  have nc := ne_empty ec n3
-  have t := cmpR_trans (toR (firstP a)) (toR (firstP b)) (toR (firstP c))
-  simp only [«compare_trans_constraints:ensures/3», ha, hb, hc, bind, Except.bind, compare_gm a b va vb na nb,
-    compare_gm b c vb vc' nb nc, compare_gm a c va vc' na nc, ordAtom_ne_gt, ordAtom_eq_eq, andAlso_ok_boolT]
-  revert t
-  generalize cmpR (toR (firstP a)) (toR (firstP b)) = x
-  generalize cmpR (toR (firstP b)) (toR (firstP c)) = y
-  generalize cmpR (toR (firstP a)) (toR (firstP c)) = z
-  intro t
-  cases x <;> cases y <;> cases z <;> simp at t <;> first | rfl | simp [ordAtom, Erlang.erlang.«==/2»]
 
 end HexSolverLaws

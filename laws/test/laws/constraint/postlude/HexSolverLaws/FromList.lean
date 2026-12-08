@@ -16,7 +16,7 @@ call their function values one level of call depth down.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-- The dispatcher of the program at a call depth. -/
 abbrev DT (n : Nat) : Dispatcher := Dispatcher.ofTable Erlang.program.fun_table n

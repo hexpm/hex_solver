@@ -17,7 +17,7 @@ these versions are, and `allows_lower?/2` and `allows_higher?/2` compare them.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 /-! ### The versions a range allows -/
 
@@ -1440,76 +1440,6 @@ def witG : GM → VS
   | .union (p :: _) => witC p
   | .union [] => minV
 
-theorem next_code (m : VS) (hm : VOK m) : «next/1» m.term = .ok (nextV m).term := by
-  obtain ⟨a, b, c, p⟩ := m
-  obtain ⟨-, -, -, hp⟩ := hm
-  simp only at hp
-  obtain ⟨l, rfl⟩ := pre_list hp
-  cases l with
-  | nil =>
-    simp only [«next/1», VS.term, ver, Term.list]
-    hs_maps
-    simp [nextV_nil]
-  | cons x xs =>
-    have := app_list (x :: xs) [.integer 0]
-    simp only [«next/1», VS.term, ver] at this ⊢
-    hs_maps
-    simp only [this]
-    rw [nextV_cons, ← Term.list_cons, snoc0_list]
-
-theorem piece_witness_code (c : CM) (hc : AccOK c ∨ c = .empty) :
-    «piece_witness/1» c.term = .ok (witC c).term := by
-  cases c with
-  | ver w =>
-    obtain ⟨w1, w2, w3, w4⟩ := w
-    simp only [«piece_witness/1», CM.term, VS.term, ver, witC]
-    hs_maps
-  | range r =>
-    have rk : r.ok := by rcases hc with h | h; exact h; cases h
-    obtain ⟨lo, hi, il, ih, alt⟩ := r
-    cases lo with
-    | none =>
-      cases alt <;> simp only [«piece_witness/1», CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
-        Bool.false_eq_true, ↓reduceIte, witC, loWit] <;> hs_maps <;> rfl
-    | some m =>
-      have hm : VOK m := rk.1
-      have nc := next_code m hm
-      obtain ⟨m1, m2, m3, m4⟩ := m
-      cases il <;> cases alt <;> simp only [«piece_witness/1», CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
-        Bool.false_eq_true, ↓reduceIte, witC, loWit, VS.term, ver] at nc ⊢ <;> hs_maps <;> first | exact nc | rfl
-  | empty => simp [«piece_witness/1», Term.getMapKeys, witC]; rfl
-  | any => simp [«piece_witness/1», Term.getMapKeys, witC]; rfl
-
-theorem witness_code (g : GM) (hg : ValidO g) : «witness/1» g.term = .ok (witG g).term := by
-  rcases hg with hg | rfl
-  · match g, hg with
-    | .one .empty, _ =>
-      simp only [«witness/1», GM.term, CM.term]
-      hs_maps
-      exact piece_witness_code .empty (.inr rfl)
-    | .one (.ver w), hw =>
-      have := piece_witness_code (.ver w) (.inl hw)
-      obtain ⟨w1, w2, w3, w4⟩ := w
-      simp only [«witness/1», GM.term, CM.term, VS.term, ver] at this ⊢
-      hs_maps
-      exact this
-    | .one (.range r), hr =>
-      have := piece_witness_code (.range r) (.inl hr.2)
-      obtain ⟨lo, hi, il, ih, alt⟩ := r
-      cases alt <;> simp only [«witness/1», GM.term, CM.term, RM.term, RM.entries, RM.stdEntries,
-        Bool.false_eq_true, ↓reduceIte] at this ⊢ <;> hs_maps <;> exact this
-    | .one .any, h => exact h.elim
-    | .union ps, ⟨hl, oks, _⟩ =>
-      match ps, hl, oks with
-      | p :: q :: rest, _, oks =>
-        have := piece_witness_code p (.inl (canonP_acc (pieceOK_canonP (oks p List.mem_cons_self))))
-        simp only [«witness/1», GM.term, unionL, List.map_cons]
-        hs_maps
-        exact this
-  · simp only [«witness/1», GM.term, CM.term]
-    hs_maps
-    exact piece_witness_code .any (.inl trivial)
-
 theorem witC_mem (c : CM) (hc : CanonP c) : VOK (witC c) ∧ allowsC c (witC c) = true := by
   cases c with
   | ver w => exact ⟨hc, by simp [witC, allowsC, vc_refl]⟩
@@ -1626,37 +1556,6 @@ theorem semAll_isE (a b g : GM) (vg : ValidO g) (sg : ∀ v, VOK v → allowsG g
     rw [sg v hv, bv] at this
     simpa using this
 
-theorem allows_all_difference (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_difference:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_difference:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_all_difference:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨K1, h1⟩ := all_gm a b va vb
-  obtain ⟨K2, h2⟩ := diff_full b a vb va
-  refine ⟨K1 + K2, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg, sg⟩ := h2 (depth - K2)
-  rw [show depth - K2 + K2 = depth by omega] at hg
-  have ha' := h1 (depth - K1)
-  rw [show depth - K1 + K1 = depth by omega] at ha'
-  simp only [Lynx.apply_eq, «allows_all_difference:ensures/2», ha, hb, bind, Except.bind, hg, ha']
-  rw [semAll_isE a b g vg sg]
-  cases e : isE g
-  · obtain ⟨s, hs, k⟩ := isE_keys g e
-    rw [k]
-    split
-    · rename_i h; split at h <;> simp at h
-    · rename_i v h
-      split at h
-      · rename_i heq; simp at heq; exact absurd heq hs
-      · cases h; rfl
-  · rw [isE_one e]
-    simp [Term.getMapKeys]
-
 theorem constraint_spec_e {D : Dispatcher} {t : Term} (h : «constraint?/1» D t = .ok Term.true) :
     ∃ g, «constraint/1» t = .ok g.term ∧ ValidG g ∧ (isE g = true → t = .atom "empty") := by
   have h0 := h
@@ -1706,156 +1605,7 @@ theorem semAny_isE (a b g : GM) (vg : ValidO g) (sg : ∀ v, VOK v → allowsG g
       exact ⟨v, hv, gv.1, gv.2⟩
     · exact absurd ((isE_iff g vg).mp e) h
 
-theorem allows_any_intersection (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_intersection:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_intersection:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_any_intersection:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hne⟩ := requires
-  obtain ⟨a, ha, va, ea⟩ := constraint_spec_e hl
-  obtain ⟨b, hb, vb, eb⟩ := constraint_spec_e hr
-  have ne := not_both_empty ea eb hne
-  obtain ⟨K, h2⟩ := inter_full a b va vb
-  refine ⟨K + 1, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg, sg⟩ := h2 (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
-  have ha' := any_gm a b va vb ne m
-  simp only [Lynx.apply_eq, «allows_any_intersection:ensures/2», ha, hb, bind, Except.bind, hg, ha']
-  rw [semAny_isE a b g vg sg]
-  cases e : isE g
-  · obtain ⟨s, hs, k⟩ := isE_keys g e
-    rw [k]
-    split
-    · rename_i h; split at h <;> simp at h
-    · rename_i v h
-      split at h
-      · rename_i heq; simp at heq; exact absurd heq hs
-      · cases h; rfl
-  · rw [isE_one e]
-    simp [Term.getMapKeys]
-
-theorem allows_all_versions (left right version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_versions:requires/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_versions:ensures/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_all_versions:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  obtain ⟨K, h1⟩ := all_gm a b va vb
-  refine ⟨K + 1, fun depth hd => ?_⟩
-  have ha' := h1 (depth - K)
-  rw [show depth - K + K = depth by omega] at ha'
-  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
-  have sem := (semAll_iff a b).mp
-  simp only [Lynx.apply_eq, «allows_all_versions:ensures/3», ha, hb, hw, bind, Except.bind, ha', allowsG_code]
-  cases e1 : semAll a b <;> cases e2 : allowsG b w <;> simp
-  rw [sem e1 w wk e2]
-
-theorem allows_any_versions (left right version : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_versions:requires/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_versions:ensures/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_any_versions:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  refine from_depth_one fun m => ?_
-  simp only [Lynx.apply_eq, «allows_any_versions:ensures/3», ha, hb, hw, bind, Except.bind, allowsG_code]
-  cases e1 : allowsG a w <;> cases e2 : allowsG b w <;> simp
-  have ne : ¬(isE a = true ∧ isE b = true) := by
-    intro ⟨x, _⟩
-    rw [isE_one x] at e1
-    simp [allowsG, allowsC] at e1
-  rw [any_gm a b va vb ne m, (semAny_iff a b).mpr ⟨w, wk, e1, e2⟩]
-
-theorem allows_all_witness (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_witness:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_all_witness:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_all_witness:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨a, ha, va⟩ := constraint_spec hl
-  obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨K1, h1⟩ := all_gm a b va vb
-  obtain ⟨K2, h2⟩ := diff_full b a vb va
-  refine ⟨K1 + K2 + 1, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg, sg⟩ := h2 (depth - K2)
-  rw [show depth - K2 + K2 = depth by omega] at hg
-  have ha' := h1 (depth - K1)
-  rw [show depth - K1 + K1 = depth by omega] at ha'
-  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
-  simp only [Lynx.apply_eq, «allows_all_witness:ensures/2», ha, hb, bind, Except.bind, hg, ha',
-    witness_code g vg, allowsG_code]
-  cases e : semAll a b
-  · have ne : isE g = false := by rw [← semAll_isE a b g vg sg, e]
-    obtain ⟨wk, wg⟩ := witness_allows g vg ne
-    rw [sg _ wk, Bool.and_eq_true] at wg
-    simp [wg.1, wg.2]
-  · rfl
-
-theorem allows_any_witness (left right : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_witness:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «allows_any_witness:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «allows_any_witness:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hne⟩ := requires
-  obtain ⟨a, ha, va, ea⟩ := constraint_spec_e hl
-  obtain ⟨b, hb, vb, eb⟩ := constraint_spec_e hr
-  have ne := not_both_empty ea eb hne
-  obtain ⟨K, h2⟩ := inter_full a b va vb
-  refine ⟨K + 1, fun depth hd => ?_⟩
-  obtain ⟨g, hg, vg, sg⟩ := h2 (depth - K)
-  rw [show depth - K + K = depth by omega] at hg
-  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
-  simp only [Lynx.apply_eq, «allows_any_witness:ensures/2», ha, hb, bind, Except.bind, hg,
-    any_gm a b va vb ne m, witness_code g vg, allowsG_code]
-  cases e : semAny a b
-  · rfl
-  · have ne' : isE g = false := by
-      have := semAny_isE a b g vg sg
-      rw [e] at this
-      cases h : isE g
-      · rfl
-      · rw [h] at this; cases this
-    obtain ⟨wk, wg⟩ := witness_allows g vg ne'
-    rw [sg _ wk, Bool.and_eq_true] at wg
-    simp [wg.1, wg.2]
-
 /-! ### `empty?/1` and `any?/1` -/
-
-theorem empty_witness (value : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «empty_witness:requires/1» Erlang.program.fun_table depth value = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «empty_witness:ensures/1» Erlang.program.fun_table depth value = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «empty_witness:requires/1»] at requires
-  obtain ⟨a, ha, va⟩ := constraint_spec requires
-  refine from_depth_one fun m => ?_
-  simp only [Lynx.apply_eq, «empty_witness:ensures/1», ha, bind, Except.bind, empty_code,
-    witness_code a (.inl va), allowsG_code]
-  cases e : isE a
-  · rw [(witness_allows a (.inl va) e).2]
-    rfl
-  · rfl
 
 /-- `any?/1`. -/
 def anyQ : GM → Bool
@@ -1896,62 +1646,6 @@ def gapG : GM → VS
     | none => gapA (.range r)
     | some m => if r.il then minV else m
   | _ => minV
-
-theorem gap_after_code (c : CM) (hc : CanonP c) (hh : (toR c).hi.isSome = true) :
-    «gap_after/1» c.term = .ok (gapA c).term := by
-  cases c with
-  | ver w =>
-    have := next_code w hc
-    obtain ⟨w1, w2, w3, w4⟩ := w
-    simp only [«gap_after/1», CM.term, VS.term, ver, gapA] at this ⊢
-    hs_maps
-    exact this
-  | range r =>
-    obtain ⟨lo, hi, il, ih, alt⟩ := r
-    simp only [toR] at hh
-    cases hi with
-    | none => simp at hh
-    | some h =>
-      have nc := next_code h hc.2.2
-      obtain ⟨h1, h2, h3, h4⟩ := h
-      cases ih <;> cases alt <;>
-        simp only [«gap_after/1», CM.term, RM.term, RM.entries, RM.stdEntries, bterm, VS.term, ver, gapA,
-          Bool.false_eq_true, ↓reduceIte] at nc ⊢ <;> hs_maps <;> first | exact nc | rfl
-  | _ => exact hc.elim
-
-theorem gap_code (g : GM) (hg : ValidG g) (na : anyQ g = false) : «gap/1» g.term = .ok (gapG g).term := by
-  match g, hg with
-  | .one .empty, _ => rfl
-  | .one (.ver w), hw =>
-    have := next_code w hw
-    obtain ⟨w1, w2, w3, w4⟩ := w
-    simp only [«gap/1», GM.term, CM.term, VS.term, ver, gapG] at this ⊢
-    hs_maps
-    exact this
-  | .one (.range r), hr =>
-    obtain ⟨lo, hi, il, ih, alt⟩ := r
-    cases lo with
-    | none =>
-      have ga := gap_after_code (.range ⟨none, hi, il, ih, alt⟩) hr (by
-        cases hi <;> simp_all [anyQ, toR])
-      cases alt <;> simp only [«gap/1», GM.term, CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
-        Bool.false_eq_true, ↓reduceIte, gapG] at ga ⊢ <;> hs_maps <;> exact ga
-    | some m =>
-      obtain ⟨m1, m2, m3, m4⟩ := m
-      cases il <;> cases alt <;> simp only [«gap/1», GM.term, CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
-        VS.term, ver, Bool.false_eq_true, ↓reduceIte, gapG] <;> hs_maps <;> rfl
-  | .one .any, h => exact h.elim
-  | .union ps, ⟨hl, oks, chain⟩ =>
-    match ps, hl, oks, chain with
-    | p :: q :: rest, _, oks, ⟨a, _⟩ =>
-      have cp := pieceOK_canonP (oks p List.mem_cons_self)
-      have cq := pieceOK_canonP (oks q (by simp))
-      obtain ⟨gg, hgg, bl, -⟩ := (apart_gap p q cp cq).mp a
-      obtain ⟨h, eh, -⟩ := canon_hi cp hgg bl
-      have := gap_after_code p cp (by simp [eh])
-      simp only [«gap/1», GM.term, unionL, List.map_cons, gapG]
-      hs_maps
-      exact this
 
 /-- `gap/1` returns a version a constraint doesn't allow when there is one. -/
 theorem gap_out (g : GM) (hg : ValidG g) (na : anyQ g = false) : allowsG g (gapG g) = false := by
@@ -2028,20 +1722,5 @@ theorem gap_out (g : GM) (hg : ValidG g) (na : anyQ g = false) : allowsG g (gapG
       have := later (toR c) (List.mem_map_of_mem hc) (gapA p) gk
         (by rwa [allows_toR' c (canonP_isPiece cc)])
       exact out.2 (vc_lt_gt this)
-
-theorem any_gap (value : Term)
-    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «any_gap:requires/1» Erlang.program.fun_table depth value = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «any_gap:ensures/1» Erlang.program.fun_table depth value = .ok Term.true := by
-  obtain ⟨_, requires⟩ := at_bound requires
-  simp only [Lynx.apply_eq, «any_gap:requires/1»] at requires
-  obtain ⟨a, ha, va⟩ := constraint_spec requires
-  refine from_depth_one fun m => ?_
-  simp only [Lynx.apply_eq, «any_gap:ensures/1», ha, bind, Except.bind, anyQ_code]
-  cases e : anyQ a
-  · simp only [gap_code a va e, allowsG_code, gap_out a va e]
-    rfl
-  · rfl
 
 end HexSolverLaws

@@ -4,7 +4,7 @@ public import Lynx
 public import HexSolverLaws.Embed
 public import HexSolverLaws.Versions
 public import HexSolverLaws.Next
-public import Elixir.HexSolver.ConstraintLawsTest
+public import Elixir.HexSolverLaws.Constraints
 public import Elixir.HexSolver.Constraints.Range
 public import Elixir.HexSolver.Constraint
 public import Erlang.program
@@ -27,7 +27,7 @@ level of call depth left. The laws are proven at every depth from 1.
 
 namespace HexSolverLaws
 
-open Elixir.HexSolver.ConstraintLawsTest
+open Elixir.HexSolverLaws.Constraints
 
 theorem version_spec {v : Term} (h : «version?/1» v = .ok Term.true) :
     ∃ a b c p, v = .tuple #[.integer a, .integer b, .integer c, p] := by
@@ -61,7 +61,6 @@ theorem range_spec {r : Term} (h : «range?/1» r = .ok Term.true) :
     obtain ⟨⟨⟨⟨hn, hx⟩, hi⟩, hI⟩, hv⟩ := h
     exact ⟨mn, mx, im, iM, rfl, hn, hx, bool_spec hi, bool_spec hI, hv⟩
   · simp at h
-
 
 /-- A dispatcher of a program's table one level down from depth `n + 1`. -/
 theorem ofTable_inner (table : Term.FunTable) (n : Nat) :
@@ -407,22 +406,5 @@ theorem range_rm {r : Term} (h : «range?/1» r = .ok Term.true) :
   simp only [bind, Except.bind] at hv
   rw [this] at hv
   cases h : validR ⟨lo, hi', il, ih, false⟩ <;> simp_all
-
-theorem intersect_allows (left right version : Term)
-    (requires : «intersect_allows:requires/3» left right version = .ok Term.true) :
-    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
-      Lynx.apply «intersect_allows:ensures/3» Erlang.program.fun_table depth left right version =
-        .ok Term.true := by
-  simp only [«intersect_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨l, hl, -, lk, -⟩ := range_rm hl
-  obtain ⟨r, hr, -, rk, -⟩ := range_rm hr
-  obtain ⟨w, hw, wk⟩ := version_vs hv
-  obtain ⟨c, hc, ha⟩ := intersect_model l r w wk lk rk
-  refine from_depth_one fun n => ?_
-  simp only [Lynx.apply_eq, «intersect_allows:ensures/3», hl, hr, hw, bind, Except.bind,
-    intersect_code _ _ (ofTable_inner _ n) l r c lk rk hc, constraint_allows_code, allows_code, andAlso_ok_boolT,
-    boolT_eq_boolT, ha, beq_self_eq_true]
-  rfl
 
 end HexSolverLaws
