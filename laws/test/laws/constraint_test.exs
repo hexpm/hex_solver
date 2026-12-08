@@ -276,6 +276,78 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.union_valid left right requires
       """
+
+    law allows_all_difference(left, right),
+      requires: constraint?(left) and constraint?(right),
+      ensures:
+        Constraint.allows_all?(constraint(left), constraint(right)) ==
+          match?(%Empty{}, Constraint.difference(constraint(right), constraint(left))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_all_difference left right requires
+      """
+
+    law allows_any_intersection(left, right),
+      requires:
+        constraint?(left) and constraint?(right) and not (left == :empty and right == :empty),
+      ensures:
+        Constraint.allows_any?(constraint(left), constraint(right)) ==
+          not match?(%Empty{}, Constraint.intersect(constraint(left), constraint(right))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_any_intersection left right requires
+      """
+
+    law allows_all_versions(left, right, version),
+      requires: constraint?(left) and constraint?(right) and version?(version),
+      ensures:
+        not (Constraint.allows_all?(constraint(left), constraint(right)) and
+               Constraint.allows?(constraint(right), version(version))) or
+          Constraint.allows?(constraint(left), version(version)),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_all_versions left right version requires
+      """
+
+    law allows_all_witness(left, right),
+      requires: constraint?(left) and constraint?(right),
+      ensures:
+        Constraint.allows_all?(constraint(left), constraint(right)) or
+          (Constraint.allows?(
+             constraint(right),
+             witness(Constraint.difference(constraint(right), constraint(left)))
+           ) and
+             not Constraint.allows?(
+               constraint(left),
+               witness(Constraint.difference(constraint(right), constraint(left)))
+             )),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_all_witness left right requires
+      """
+
+    law allows_any_witness(left, right),
+      requires:
+        constraint?(left) and constraint?(right) and not (left == :empty and right == :empty),
+      ensures:
+        not Constraint.allows_any?(constraint(left), constraint(right)) or
+          (Constraint.allows?(
+             constraint(left),
+             witness(Constraint.intersect(constraint(left), constraint(right)))
+           ) and
+             Constraint.allows?(
+               constraint(right),
+               witness(Constraint.intersect(constraint(left), constraint(right)))
+             )),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_any_witness left right requires
+      """
+
+    law allows_any_versions(left, right, version),
+      requires: constraint?(left) and constraint?(right) and version?(version),
+      ensures:
+        not (Constraint.allows?(constraint(left), version(version)) and
+               Constraint.allows?(constraint(right), version(version))) or
+          Constraint.allows_any?(constraint(left), constraint(right)),
+      proof: ~LEAN"""
+      exact HexSolverLaws.allows_any_versions left right version requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a range in the
@@ -339,6 +411,28 @@ defmodule HexSolver.ConstraintLawsTest do
 
   defp constraints([]), do: []
   defp constraints([piece | rest]), do: [constraint(piece) | constraints(rest)]
+
+  # The smallest version a constraint allows, when it allows any: the
+  # smallest version of its first piece.
+  def witness(%Union{ranges: [first | _]}), do: piece_witness(first)
+  def witness(constraint), do: piece_witness(constraint)
+
+  defp piece_witness(%Version{} = version), do: version
+  defp piece_witness(%Range{min: nil}), do: minimum(0)
+  defp piece_witness(%Range{min: min, include_min: true}), do: min
+  defp piece_witness(%Range{min: min}), do: next(min)
+  defp piece_witness(_), do: minimum(0)
+
+  # 0.0.0-0, built from a variable so that Lynx gives the struct its keys in
+  # the same order as the versions version/1 builds.
+  defp minimum(zero), do: %Version{major: zero, minor: zero, patch: zero, pre: [zero]}
+
+  # The smallest version above a version.
+  defp next(%Version{major: major, minor: minor, patch: patch, pre: []}),
+    do: %Version{major: major, minor: minor, patch: patch + 1, pre: [0]}
+
+  defp next(%Version{major: major, minor: minor, patch: patch, pre: pre}),
+    do: %Version{major: major, minor: minor, patch: patch, pre: pre ++ [0]}
 
   def opposite(:lt), do: :gt
   def opposite(:eq), do: :eq
