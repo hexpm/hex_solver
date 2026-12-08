@@ -376,6 +376,31 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.same_versions_equal left right requires
       """
+
+    law compare_swap_constraints(left, right),
+      requires: constraint?(left) and constraint?(right) and left != :empty and right != :empty,
+      ensures:
+        Constraint.compare(constraint(left), constraint(right)) ==
+          opposite(Constraint.compare(constraint(right), constraint(left))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.compare_swap_constraints left right requires
+      """
+
+    law compare_trans_constraints(first, second, third),
+      requires:
+        constraint?(first) and constraint?(second) and constraint?(third) and first != :empty and
+          second != :empty and third != :empty,
+      ensures:
+        not (Constraint.compare(constraint(first), constraint(second)) != :gt and
+               Constraint.compare(constraint(second), constraint(third)) != :gt) or
+          Constraint.compare(constraint(first), constraint(third)) ==
+            if(Constraint.compare(constraint(first), constraint(second)) == :eq,
+              do: Constraint.compare(constraint(second), constraint(third)),
+              else: :lt
+            ),
+      proof: ~LEAN"""
+      exact HexSolverLaws.compare_trans_constraints first second third requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a range in the
