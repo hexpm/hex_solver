@@ -348,6 +348,24 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.allows_any_versions left right version requires
       """
+
+    law empty_witness(value),
+      requires: constraint?(value),
+      ensures:
+        Constraint.empty?(constraint(value)) or
+          Constraint.allows?(constraint(value), witness(constraint(value))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.empty_witness value requires
+      """
+
+    law any_gap(value),
+      requires: constraint?(value),
+      ensures:
+        Constraint.any?(constraint(value)) or
+          not Constraint.allows?(constraint(value), gap(constraint(value))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.any_gap value requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a range in the
@@ -426,6 +444,18 @@ defmodule HexSolver.ConstraintLawsTest do
   # 0.0.0-0, built from a variable so that Lynx gives the struct its keys in
   # the same order as the versions version/1 builds.
   defp minimum(zero), do: %Version{major: zero, minor: zero, patch: zero, pre: [zero]}
+
+  # A version a constraint doesn't allow, when there is one: the smallest
+  # version above its first piece, or below the constraint.
+  def gap(%Union{ranges: [first | _]}), do: gap_after(first)
+  def gap(%Version{} = version), do: next(version)
+  def gap(%Range{min: nil} = range), do: gap_after(range)
+  def gap(%Range{min: min, include_min: false}), do: min
+  def gap(_), do: minimum(0)
+
+  defp gap_after(%Version{} = version), do: next(version)
+  defp gap_after(%Range{max: max, include_max: false}), do: max
+  defp gap_after(%Range{max: max}), do: next(max)
 
   # The smallest version above a version.
   defp next(%Version{major: major, minor: minor, patch: patch, pre: []}),

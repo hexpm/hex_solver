@@ -1839,4 +1839,209 @@ theorem allows_any_witness (left right : Term)
     rw [sg _ wk, Bool.and_eq_true] at wg
     simp [wg.1, wg.2]
 
+/-! ### `empty?/1` and `any?/1` -/
+
+theorem empty_witness (value : Term)
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «empty_witness:requires/1» Erlang.program.fun_table depth value = .ok Term.true) :
+    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «empty_witness:ensures/1» Erlang.program.fun_table depth value = .ok Term.true := by
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «empty_witness:requires/1»] at requires
+  obtain ⟨a, ha, va⟩ := constraint_spec requires
+  refine from_depth_one fun m => ?_
+  simp only [Lynx.apply_eq, «empty_witness:ensures/1», ha, bind, Except.bind, empty_code,
+    witness_code a (.inl va), allowsG_code]
+  cases e : isE a
+  · rw [(witness_allows a (.inl va) e).2]
+    rfl
+  · rfl
+
+/-- `any?/1`. -/
+def anyQ : GM → Bool
+  | .one (.range r) => r.lo.isNone && r.hi.isNone
+  | .one .any => true
+  | _ => false
+
+open Elixir.HexSolver in
+theorem anyQ_code (g : GM) : Constraint.«any?/1» g.term = .ok (boolT (anyQ g)) := by
+  match g with
+  | .one .empty => rfl
+  | .one (.ver w) =>
+    obtain ⟨w1, w2, w3, w4⟩ := w
+    simp only [Constraint.«any?/1», GM.term, CM.term, VS.term, ver]
+    hs_maps
+    rfl
+  | .one (.range r) =>
+    obtain ⟨lo, hi, il, ih, alt⟩ := r
+    cases lo <;> cases hi <;> cases alt <;>
+      simp only [Constraint.«any?/1», GM.term, CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
+        Bool.false_eq_true, ↓reduceIte] <;> hs_maps <;> rfl
+  | .one .any => rfl
+  | .union ps => rfl
+
+/-- What `gap_after/1` returns on a piece with a maximum. -/
+def gapA : CM → VS
+  | .ver w => nextV w
+  | .range r => match r.hi with
+    | some h => if r.ih then nextV h else h
+    | none => minV
+  | _ => minV
+
+/-- What `gap/1` returns. -/
+def gapG : GM → VS
+  | .union (p :: _) => gapA p
+  | .one (.ver w) => nextV w
+  | .one (.range r) => match r.lo with
+    | none => gapA (.range r)
+    | some m => if r.il then minV else m
+  | _ => minV
+
+theorem gap_after_code (c : CM) (hc : CanonP c) (hh : (toR c).hi.isSome = true) :
+    «gap_after/1» c.term = .ok (gapA c).term := by
+  cases c with
+  | ver w =>
+    have := next_code w hc
+    obtain ⟨w1, w2, w3, w4⟩ := w
+    simp only [«gap_after/1», CM.term, VS.term, ver, gapA] at this ⊢
+    hs_maps
+    exact this
+  | range r =>
+    obtain ⟨lo, hi, il, ih, alt⟩ := r
+    simp only [toR] at hh
+    cases hi with
+    | none => simp at hh
+    | some h =>
+      have nc := next_code h hc.2.2
+      obtain ⟨h1, h2, h3, h4⟩ := h
+      cases ih <;> cases alt <;>
+        simp only [«gap_after/1», CM.term, RM.term, RM.entries, RM.stdEntries, bterm, VS.term, ver, gapA,
+          Bool.false_eq_true, ↓reduceIte] at nc ⊢ <;> hs_maps <;> first | exact nc | rfl
+  | _ => exact hc.elim
+
+theorem gap_code (g : GM) (hg : ValidG g) (na : anyQ g = false) : «gap/1» g.term = .ok (gapG g).term := by
+  match g, hg with
+  | .one .empty, _ => rfl
+  | .one (.ver w), hw =>
+    have := next_code w hw
+    obtain ⟨w1, w2, w3, w4⟩ := w
+    simp only [«gap/1», GM.term, CM.term, VS.term, ver, gapG] at this ⊢
+    hs_maps
+    exact this
+  | .one (.range r), hr =>
+    obtain ⟨lo, hi, il, ih, alt⟩ := r
+    cases lo with
+    | none =>
+      have ga := gap_after_code (.range ⟨none, hi, il, ih, alt⟩) hr (by
+        cases hi <;> simp_all [anyQ, toR])
+      cases alt <;> simp only [«gap/1», GM.term, CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
+        Bool.false_eq_true, ↓reduceIte, gapG] at ga ⊢ <;> hs_maps <;> exact ga
+    | some m =>
+      obtain ⟨m1, m2, m3, m4⟩ := m
+      cases il <;> cases alt <;> simp only [«gap/1», GM.term, CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
+        VS.term, ver, Bool.false_eq_true, ↓reduceIte, gapG] <;> hs_maps <;> rfl
+  | .one .any, h => exact h.elim
+  | .union ps, ⟨hl, oks, chain⟩ =>
+    match ps, hl, oks, chain with
+    | p :: q :: rest, _, oks, ⟨a, _⟩ =>
+      have cp := pieceOK_canonP (oks p List.mem_cons_self)
+      have cq := pieceOK_canonP (oks q (by simp))
+      obtain ⟨gg, hgg, bl, -⟩ := (apart_gap p q cp cq).mp a
+      obtain ⟨h, eh, -⟩ := canon_hi cp hgg bl
+      have := gap_after_code p cp (by simp [eh])
+      simp only [«gap/1», GM.term, unionL, List.map_cons, gapG]
+      hs_maps
+      exact this
+
+/-- `gap/1` returns a version a constraint doesn't allow when there is one. -/
+theorem gap_out (g : GM) (hg : ValidG g) (na : anyQ g = false) : allowsG g (gapG g) = false := by
+  match g, hg with
+  | .one .empty, _ => rfl
+  | .one (.ver w), hw =>
+    simp only [allowsG, allowsC, gapG]
+    rw [next_lt w hw.2.2.2]
+    rfl
+  | .one (.range r), hr =>
+    obtain ⟨lo, hi, il, ih, alt⟩ := r
+    simp only [allowsG, allowsC, gapG]
+    cases lo with
+    | none =>
+      cases hi with
+      | none => simp [anyQ] at na
+      | some h =>
+        have hh : VOK h := hr.2.2
+        simp only [gapA, allowsR, highOK]
+        cases ih
+        · simp [vc_refl]
+        · simp [vc_lt_gt (next_lt h hh.2.2.2)]
+    | some m =>
+      simp only [allowsR, lowOK]
+      cases il
+      · simp [vc_refl]
+      · have nm := (canonLo_incl hr.1.1).1
+        simp [vc_lt_gt (minV_lt hr.2.1 nm)]
+  | .one .any, h => exact h.elim
+  | .union ps, ⟨hl, oks, chain⟩ =>
+    match ps, hl, oks, chain with
+    | p :: q :: rest, _, oks, ⟨a, ch⟩ =>
+      have cp := pieceOK_canonP (oks p List.mem_cons_self)
+      have cq := pieceOK_canonP (oks q (by simp))
+      obtain ⟨gg, hgg, bl, ab⟩ := (apart_gap p q cp cq).mp a
+      obtain ⟨h, eh, hg, hi⟩ := canon_hi cp hgg bl
+      have hk : VOK h := by have := (canonP_ok cp).2; rw [eh] at this; exact this
+      -- the version is above `p` and at most the version between `p` and `q`
+      have out : allowsR (toR p) (gapA p) = false ∧ vc (gapA p) gg ≠ .gt := by
+        cases p with
+        | ver x =>
+          simp only [toR, pointR] at eh
+          cases eh
+          refine ⟨by simp only [toR, gapA]; rw [allows_point, next_lt h hk.2.2.2]; rfl,
+            next_least h gg hk.2.2.2 hgg.2.2.2 (hi rfl)⟩
+        | range r =>
+          simp only [toR] at eh hi
+          simp only [toR, gapA, eh, allowsR, highOK]
+          cases e : r.ih
+          · simp [vc_refl, hg]
+          · simp [vc_lt_gt (next_lt h hk.2.2.2), next_least h gg hk.2.2.2 hgg.2.2.2 (hi e)]
+        | _ => exact cp.elim
+      have later := above_all ((q :: rest).map toR) gg (fun x hx => by
+          obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
+          exact canonP_nonE (pieceOK_canonP (oks c (List.mem_cons_of_mem _ hc))))
+        (chainA_chainR (q :: rest) (fun c hc => pieceOK_canonP (oks c (List.mem_cons_of_mem _ hc))) ch)
+        (fun y hy => by simp at hy; subst hy; exact ab)
+      have gk : VOK (gapA p) := by
+        cases p with
+        | ver x => exact nextV_ok cp
+        | range r =>
+          simp only [toR] at eh
+          simp only [gapA, eh]
+          split
+          · exact nextV_ok hk
+          · exact hk
+        | _ => exact cp.elim
+      show anyC (p :: q :: rest) (gapA p) = false
+      rw [anyC_cons, Bool.or_eq_false_iff]
+      refine ⟨by rw [← allows_toR' p (canonP_isPiece cp)]; exact out.1, ?_⟩
+      apply List.any_eq_false.mpr
+      intro c hc ac
+      have cc := pieceOK_canonP (oks c (List.mem_cons_of_mem _ hc))
+      have := later (toR c) (List.mem_map_of_mem hc) (gapA p) gk
+        (by rwa [allows_toR' c (canonP_isPiece cc)])
+      exact out.2 (vc_lt_gt this)
+
+theorem any_gap (value : Term)
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «any_gap:requires/1» Erlang.program.fun_table depth value = .ok Term.true) :
+    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «any_gap:ensures/1» Erlang.program.fun_table depth value = .ok Term.true := by
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «any_gap:requires/1»] at requires
+  obtain ⟨a, ha, va⟩ := constraint_spec requires
+  refine from_depth_one fun m => ?_
+  simp only [Lynx.apply_eq, «any_gap:ensures/1», ha, bind, Except.bind, anyQ_code]
+  cases e : anyQ a
+  · simp only [gap_code a va e, allowsG_code, gap_out a va e]
+    rfl
+  · rfl
+
 end HexSolverLaws
