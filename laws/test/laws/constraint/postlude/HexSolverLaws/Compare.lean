@@ -167,7 +167,7 @@ theorem allows_any_symmetric (left right : Term)
   rfl
 
 /-- The range of a pointR version. -/
-def pointR (v : VS) : RM := ⟨some v, some v, true, true⟩
+def pointR (v : VS) : RM := ⟨some v, some v, true, true, false⟩
 
 theorem point_rm {t : Term} (h : «version?/1» t = .ok Term.true) :
     ∃ v : VS, «version/1» t = .ok v.term ∧

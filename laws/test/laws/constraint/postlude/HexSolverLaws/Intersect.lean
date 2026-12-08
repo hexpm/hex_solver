@@ -20,50 +20,6 @@ theorem to_range_fun (n : Nat) (x : Term) :
       Elixir.HexSolver.Constraint.«to_range/1» x := by
   cases n <;> rfl
 
-theorem normalize_fun (n : Nat) (x : Term) :
-    (DT n).pure (.function true "Elixir.HexSolver.Constraints.Range" "normalize" 1 #[]) #[x] =
-      Elixir.HexSolver.Constraints.Range.«normalize/1» x := by
-  cases n <;> rfl
-
-/-- `Enum.map/2` with a function value of arity 1 that computes `F` on terms. -/
-theorem map_list {α β : Type} (D : Dispatcher) (f : Term) (ta : α → Term) (tb : β → Term) (F : α → β)
-    (l : List α) (hf : Erlang.erlang.«is_function/2» f (.integer 1) = .ok Term.true)
-    (h : ∀ x ∈ l, D.pure f #[ta x] = .ok (tb (F x))) :
-    Elixir.Enum.«map/2» D (Term.list (l.map ta)) f = .ok (Term.list ((l.map F).map tb)) := by
-  have inner : Elixir.Enum.«-map/2-lists^map/1-/2» D (Term.list (l.map ta)) f =
-      .ok (Term.list ((l.map F).map tb)) := by
-    induction l with
-    | nil =>
-      rw [Elixir.Enum.«-map/2-lists^map/1-/2».eq_def]
-      simp [hf]
-    | cons x xs ih =>
-      rw [Elixir.Enum.«-map/2-lists^map/1-/2».eq_def]
-      simp [h x List.mem_cons_self, ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-  simp [Elixir.Enum.«map/2», is_list_list, inner]
-
-theorem reverse2_list (l m : List Term) :
-    Erlang.lists.«reverse/2» (Term.list l) (Term.list m) = .ok (Term.list (l.reverse ++ m)) := by
-  induction l generalizing m with
-  | nil => rfl
-  | cons x xs ih =>
-    show Erlang.lists.«reverse/2» (.cons x (Term.list xs)) (Term.list m) = _
-    rw [Erlang.lists.«reverse/2», show Term.cons x (Term.list m) = Term.list (x :: m) from rfl, ih,
-      List.reverse_cons, List.append_assoc]
-    rfl
-
-theorem reverse_list (D : Dispatcher) (l : List Term) :
-    Elixir.Enum.«reverse/1» D (Term.list l) = .ok (Term.list l.reverse) := by
-  match l with
-  | [] => rfl
-  | [_] => rfl
-  | [_, _] => rfl
-  | a :: b :: c :: rest =>
-    have := reverse2_list (c :: rest) [b, a]
-    show Elixir.Enum.«reverse/1» D (.cons a (.cons b (Term.list (c :: rest)))) = _
-    rw [Elixir.Enum.«reverse/1», this]
-    · simp
-    · intro h; cases h
-
 theorem is_function_to_range :
     Erlang.erlang.«is_function/2» (.function false "Elixir.HexSolver.Constraint" "to_range" 1 #[]) (.integer 1) =
       .ok Term.true := by
@@ -188,86 +144,35 @@ theorem ahigher_false (x y : RM) (v : VS) (h : ahigher x y = false) (hx : highOK
 
 /-! ### `from_list/1` -/
 
-/-- The constraints `from_list/1` normalizes: versions, canonical ranges and the
-range of any version, with valid pre-release identifiers. -/
-def AccOK : CM → Prop
-  | .ver w => PreOK w.2.2.2
-  | .range r => canonR r = true ∧ bok r.lo ∧ bok r.hi
-  | .any => True
-  | .empty => False
+/-- The constraint of what `from_list/1` keeps. -/
+def gOf : List CM → GM
+  | [] => .one .empty
+  | [c] => .one c
+  | ps => .union ps
 
-def normC : CM → CM
-  | .range r => normR r
-  | c => c
+theorem gOf_term (ps : List CM) : (gOf ps).term = fromT ps := by
+  match ps with
+  | [] => rfl
+  | [_] => rfl
+  | _ :: _ :: _ => rfl
 
 /-- The model of `from_list/1`. -/
-def fromL : List CM → GM
-  | [] => .one .empty
-  | [c] => .one (normC c)
-  | cs => .union (cs.map normC)
+def fromL (cs : List CM) : GM := gOf (fromLs cs)
 
-open Elixir.HexSolver.Constraints in
-theorem normalize_c_code (c : CM) (h : AccOK c) : Range.«normalize/1» c.term = .ok (normC c).term := by
-  cases c with
-  | ver w => simp [Range.«normalize/1», normC, Term.getMapKeys]
-  | range r => exact normalize_code r h.1 h.2.1 h.2.2
-  | any => simp [Range.«normalize/1», normC, Term.getMapKeys]
-  | empty => exact h.elim
+theorem allowsG_gOf (ps : List CM) (v : VS) : allowsG (gOf ps) v = anyC ps v := by
+  match ps with
+  | [] => rfl
+  | [c] => simp [gOf, allowsG, anyC]
+  | _ :: _ :: _ => rfl
 
-theorem is_function_normalize :
-    Erlang.erlang.«is_function/2» (.function true "Elixir.HexSolver.Constraints.Range" "normalize" 1 #[])
-      (.integer 1) = .ok Term.true := by
-  rfl
+theorem allows_fromL (cs : List CM) (h : ∀ c ∈ cs, AccOK c) (v : VS) (hv : VOK v) :
+    allowsG (fromL cs) v = anyC cs v := by
+  rw [fromL, allowsG_gOf, anyC_fromLs cs h v hv]
 
 open Elixir.HexSolver in
-theorem from_list_code (n : Nat) (cs : List CM) (h : ∀ c ∈ cs, AccOK c) :
-    Constraint.«from_list/1» (DT n) (Term.list (cs.map CM.term)) = .ok (fromL cs).term := by
-  match cs with
-  | [] => rfl
-  | [c] =>
-    simp only [List.map_cons, List.map_nil, Constraint.«from_list/1»]
-    exact normalize_c_code c (h c List.mem_cons_self)
-  | a :: b :: rest =>
-    have m := map_list (DT n) _ CM.term CM.term normC (a :: b :: rest) is_function_normalize (by
-      intro c hc
-      rw [normalize_fun, normalize_c_code c (h c hc)])
-    simp only [List.map_cons] at m ⊢
-    simp only [Constraint.«from_list/1», m, fromL]
-    rfl
-
-theorem allows_normR (r : RM) (v : VS) : allowsC (normR r) v = allowsR r v := by
-  obtain ⟨lo, hi, il, ih⟩ := r
-  cases lo <;> cases hi <;> simp only [normR] <;> try rfl
-  rename_i a b
-  split
-  · rename_i hc
-    simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    obtain ⟨⟨rfl, rfl⟩, e⟩ := hc
-    simp only [allowsC, allowsR]
-    hs_keys [a.key, b.key, v.key]
-    revert e
-    simp only [lowOK, highOK]
-    hs_rank
-    intro e
-    hs_omega
-  · rfl
-
-theorem allows_normC (c : CM) (v : VS) : allowsC (normC c) v = allowsC c v := by
-  cases c with
-  | range r => exact allows_normR r v
-  | _ => rfl
-
-theorem anyC_map_normC (cs : List CM) (v : VS) : anyC (cs.map normC) v = anyC cs v := by
-  simp only [anyC, List.any_map]
-  congr 1
-  funext c
-  exact allows_normC c v
-
-theorem allows_fromL (cs : List CM) (v : VS) : allowsG (fromL cs) v = anyC cs v := by
-  match cs with
-  | [] => rfl
-  | [c] => simp [fromL, allowsG, anyC, allows_normC]
-  | a :: b :: rest => exact anyC_map_normC (a :: b :: rest) v
+theorem from_list_gm_code (n : Nat) (cs : List CM) (h : ∀ c ∈ cs, AccOK c) :
+    Constraint.«from_list/1» (DT (n + 1)) (Term.list (cs.map CM.term)) = .ok (fromL cs).term := by
+  rw [from_list_code n cs h, fromL, gOf_term]
 
 /-! ### `do_intersect/3` -/
 
@@ -280,7 +185,7 @@ def pushC (c : CM) (acc : List CM) : List CM :=
 set_option maxHeartbeats 1000000 in
 open Elixir.HexSolver in
 theorem do_intersect_step (D D' D'' : Dispatcher) (hD : D.inner = some D') (hD' : D'.inner = some D'')
-    (l r : RM) (c : CM) (hc : intersectR l r = some c) (L R : List RM) (acc : List CM) :
+    (l r : RM) (lk : l.ok) (rk : r.ok) (c : CM) (hc : intersectR l r = some c) (L R : List RM) (acc : List CM) :
     Constraint.«do_intersect/3» D (Term.list ((l :: L).map RM.term)) (Term.list ((r :: R).map RM.term))
         (Term.list (acc.map CM.term)) =
       if ahigher r l then
@@ -294,68 +199,47 @@ theorem do_intersect_step (D D' D'' : Dispatcher) (hD : D.inner = some D') (hD' 
   subst hD
   rw [Constraint.«do_intersect/3».eq_def]
   simp only [List.map_cons]
-  simp only [intersect_code D' D'' hD' l r c hc, ahigher_code]
+  simp only [intersect_code D' D'' hD' l r c lk rk hc, ahigher_code]
   cases c <;> cases ahigher r l <;> simp [pushC, Term.getMapKeys]
 
 open Elixir.HexSolver in
 theorem do_intersect_done (D D' : Dispatcher) (hD : D.inner = some D') (L R : List RM) (acc : List CM)
-    (h : L = [] ∨ R = []) (ok : ∀ c ∈ acc, AccOK c) (n : Nat) (hn : D' = DT n) :
+    (h : L = [] ∨ R = []) (ok : ∀ c ∈ acc, AccOK c) (n : Nat) (hn : D' = DT (n + 1)) :
     Constraint.«do_intersect/3» D (Term.list (L.map RM.term)) (Term.list (R.map RM.term))
         (Term.list (acc.map CM.term)) = .ok (fromL acc.reverse).term := by
   obtain ⟨_, _, _, inner, _, _⟩ := D
   simp only at hD
   subst hD hn
-  have fl := from_list_code n acc.reverse (fun c hc => ok c (List.mem_reverse.mp hc))
+  have fl := from_list_gm_code n acc.reverse (fun c hc => ok c (List.mem_reverse.mp hc))
   rw [List.map_reverse] at fl
   rw [Constraint.«do_intersect/3».eq_def]
   rcases h with rfl | rfl
   · cases R <;> simp [reverse_list, fl]
   · cases L <;> simp [reverse_list, fl]
 
-/-- A bound of a canonical range: present, or exclusive. -/
-def canonB (o : Option VS) (i : Bool) : Bool := o.isSome || !i
+/-- A valid range whose bounds are valid versions, as `to_ranges/1` makes of pieces. -/
+def okR (r : RM) : Prop := validR r = true ∧ r.ok
 
-theorem canonR_iff (r : RM) : canonR r = (canonB r.lo r.il && canonB r.hi r.ih) := rfl
+theorem normR_acc (r : RM) (hr : r.ok) : normR r = .empty ∨ AccOK (normR r) := by
+  cases e : normR r with
+  | empty => exact .inl rfl
+  | ver x => exact .inr (normR_ver_ok r hr x e)
+  | range y => exact .inr (canon_normR r hr y e).2
+  | any => exact absurd e (normR_ne_any r)
 
-theorem intersect_acc (l r : RM) (c : CM) (hc : intersectR l r = some c) (gl : goodR l) (gr : goodR r) :
+theorem intersect_acc (l r : RM) (c : CM) (hc : intersectR l r = some c) (lk : l.ok) (rk : r.ok) :
     c = .empty ∨ AccOK c := by
-  obtain ⟨-, lc, llo, lhi⟩ := gl
-  obtain ⟨-, rc, rlo, rhi⟩ := gr
-  rw [canonR_iff, Bool.and_eq_true] at lc rc
-  have lo : bok (if alower l r then r.lo else l.lo) ∧
-      canonB (if alower l r then r.lo else l.lo) (if alower l r then r.il else l.il) = true := by
-    split
-    · exact ⟨rlo, rc.1⟩
-    · exact ⟨llo, lc.1⟩
-  have hi : bok (if ahigher l r then r.hi else l.hi) ∧
-      canonB (if ahigher l r then r.hi else l.hi) (if ahigher l r then r.ih else l.ih) = true := by
-    split
-    · exact ⟨rhi, rc.2⟩
-    · exact ⟨lhi, lc.2⟩
   unfold intersectR at hc
   split at hc
   · left; simp at hc; exact hc.symm
-  · right
-    revert lo hi hc
-    generalize (if alower l r then r.lo else l.lo) = mn
-    generalize (if alower l r then r.il else l.il) = imn
-    generalize (if ahigher l r then r.hi else l.hi) = mx
-    generalize (if ahigher l r then r.ih else l.ih) = imx
-    intro lo hi hc
-    cases mn <;> cases mx <;> simp only at hc
-    · cases hc; trivial
-    · cases hc; exact ⟨by simpa [canonR_iff] using And.intro lo.2 hi.2, lo.1, hi.1⟩
-    · cases hc; exact ⟨by simpa [canonR_iff] using And.intro lo.2 hi.2, lo.1, hi.1⟩
-    · split at hc
-      · split at hc
-        · cases hc; exact lo.1
-        · cases hc
-      · cases hc
-        exact ⟨by simpa [canonR_iff] using And.intro lo.2 hi.2, lo.1, hi.1⟩
+  · simp only [Option.some.injEq] at hc
+    subst hc
+    exact normR_acc _ ⟨by dsimp only; split <;> first | exact rk.1 | exact lk.1,
+      by dsimp only; split <;> first | exact rk.2 | exact lk.2⟩
 
-theorem pushC_ok (l r : RM) (c : CM) (hc : intersectR l r = some c) (gl : goodR l) (gr : goodR r)
+theorem pushC_ok (l r : RM) (c : CM) (hc : intersectR l r = some c) (gl : okR l) (gr : okR r)
     (acc : List CM) (ok : ∀ x ∈ acc, AccOK x) : ∀ x ∈ pushC c acc, AccOK x := by
-  rcases intersect_acc l r c hc gl gr with rfl | hok
+  rcases intersect_acc l r c hc gl.2 gr.2 with rfl | hok
   · exact ok
   · intro x hx
     cases c <;> simp only [pushC, List.mem_cons] at hx
@@ -378,37 +262,39 @@ theorem anyC_reverse (cs : List CM) (v : VS) : anyC cs.reverse v = anyC cs v := 
 /-- `do_intersect/3` intersects two ordered lists of ranges, taking one level of
 call depth for each range it passes. -/
 theorem do_intersect_spec : ∀ (k : Nat) (L R : List RM) (acc : List CM), L.length + R.length ≤ k →
-    (∀ r ∈ L, goodR r) → SortedR L → (∀ r ∈ R, goodR r) → SortedR R → (∀ c ∈ acc, AccOK c) →
-    ∀ n, ∃ g : GM, Elixir.HexSolver.Constraint.«do_intersect/3» (DT (n + k + 1)) (Term.list (L.map RM.term))
+    (∀ r ∈ L, okR r) → SortedR L → (∀ r ∈ R, okR r) → SortedR R → (∀ c ∈ acc, AccOK c) →
+    ∀ n, ∃ g : GM, Elixir.HexSolver.Constraint.«do_intersect/3» (DT (n + k + 2)) (Term.list (L.map RM.term))
         (Term.list (R.map RM.term)) (Term.list (acc.map CM.term)) = .ok g.term ∧
-      ∀ v, allowsG g v = (anyC acc v || (allowsL L v && allowsL R v))
+      ∀ v, VOK v → allowsG g v = (anyC acc v || (allowsL L v && allowsL R v))
   | k, [], R, acc, _, _, _, _, _, ok, n =>
-    ⟨fromL acc.reverse, do_intersect_done _ _ (ofTable_inner _ _) [] R acc (.inl rfl) ok _ rfl,
-      fun v => by simp [allows_fromL, anyC_reverse, allowsL]⟩
+    ⟨fromL acc.reverse, do_intersect_done _ _ (ofTable_inner _ _) [] R acc (.inl rfl) ok (n + k) rfl,
+      fun v hv => by
+        simp [allows_fromL _ (fun c hc => ok c (List.mem_reverse.mp hc)) v hv, anyC_reverse, allowsL]⟩
   | k, l :: L, [], acc, _, _, _, _, _, ok, n =>
-    ⟨fromL acc.reverse, do_intersect_done _ _ (ofTable_inner _ _) (l :: L) [] acc (.inr rfl) ok _ rfl,
-      fun v => by simp [allows_fromL, anyC_reverse, allowsL]⟩
+    ⟨fromL acc.reverse, do_intersect_done _ _ (ofTable_inner _ _) (l :: L) [] acc (.inr rfl) ok (n + k) rfl,
+      fun v hv => by
+        simp [allows_fromL _ (fun c hc => ok c (List.mem_reverse.mp hc)) v hv, anyC_reverse, allowsL]⟩
   | 0, l :: L, r :: R, _, hk, _, _, _, _, _, _ => by simp at hk
   | k + 1, l :: L, r :: R, acc, hk, gL, sL, gR, sR, ok, n => by
     have gl := gL l List.mem_cons_self
     have gr := gR r List.mem_cons_self
-    obtain ⟨c, hc, -⟩ := intersect_model l r (0, 0, 0, .nil) gl.1 gr.1
-    have model : ∀ v, allowsC c v = (allowsR l v && allowsR r v) := by
-      intro v
-      obtain ⟨c', hc', m⟩ := intersect_model l r v gl.1 gr.1
+    obtain ⟨c, hc, -⟩ := intersect_model l r minV minV_ok gl.2 gr.2
+    have model : ∀ v, VOK v → allowsC c v = (allowsR l v && allowsR r v) := by
+      intro v hv
+      obtain ⟨c', hc', m⟩ := intersect_model l r v hv gl.2 gr.2
       rw [hc] at hc'
       cases hc'
       exact m
     have ok' := pushC_ok l r c hc gl gr acc ok
-    have step := do_intersect_step (DT (n + (k + 1) + 1)) (DT (n + k + 1)) (DT (n + k))
-      (ofTable_inner _ _) (ofTable_inner _ _) l r c hc L R acc
+    have step := do_intersect_step (DT (n + (k + 1) + 2)) (DT (n + k + 2)) (DT (n + k + 1))
+      (ofTable_inner _ _) (ofTable_inner _ _) l r gl.2 gr.2 c hc L R acc
     rw [step]
     simp only [List.length_cons] at hk
     cases ah : ahigher r l
     · simp only [Bool.false_eq_true, ite_false]
       obtain ⟨g, hg, ag⟩ := do_intersect_spec k (l :: L) R (pushC c acc) (by simp; omega) gL sL
         (fun x hx => gR x (List.mem_cons_of_mem _ hx)) (sorted_tail sR) ok' n
-      refine ⟨g, hg, fun v => ?_⟩
+      refine ⟨g, hg, fun v hv => ?_⟩
       have gap : (allowsR r v && allowsL L v) = false := by
         cases hr : allowsR r v
         · rfl
@@ -416,14 +302,14 @@ theorem do_intersect_spec : ∀ (k : Nat) (L R : List RM) (acc : List CM), L.len
           have := chain_below l L sL (fun x hx => (gL x (List.mem_cons_of_mem _ hx)).1) v
             (ahigher_false r l v ah high)
           simp [this]
-      rw [ag, anyC_pushC, model, allowsL_cons, allowsL_cons]
+      rw [ag v hv, anyC_pushC, model v hv, allowsL_cons, allowsL_cons]
       revert gap
       cases allowsR l v <;> cases allowsR r v <;> cases allowsL L v <;> cases allowsL R v <;>
         cases anyC acc v <;> simp
     · simp only [ite_true]
       obtain ⟨g, hg, ag⟩ := do_intersect_spec k L (r :: R) (pushC c acc) (by simp; omega)
         (fun x hx => gL x (List.mem_cons_of_mem _ hx)) (sorted_tail sL) gR sR ok' n
-      refine ⟨g, hg, fun v => ?_⟩
+      refine ⟨g, hg, fun v hv => ?_⟩
       have gap : (allowsR l v && allowsL R v) = false := by
         cases hl : allowsR l v
         · rfl
@@ -431,7 +317,7 @@ theorem do_intersect_spec : ∀ (k : Nat) (L R : List RM) (acc : List CM), L.len
           have := chain_below r R sR (fun x hx => (gR x (List.mem_cons_of_mem _ hx)).1) v
             (ahigher_true r l v ah high)
           simp [this]
-      rw [ag, anyC_pushC, model, allowsL_cons, allowsL_cons]
+      rw [ag v hv, anyC_pushC, model v hv, allowsL_cons, allowsL_cons]
       revert gap
       cases allowsR l v <;> cases allowsR r v <;> cases allowsL L v <;> cases allowsL R v <;>
         cases anyC acc v <;> simp
@@ -459,11 +345,8 @@ theorem to_ranges_code (n : Nat) (g : GM) (hg : ValidG g) :
       rw [to_range_fun, to_range_code c (oks c hc)])
     simp [Constraint.«to_ranges/1», Term.getMapKeys, toRs, m]
 
-theorem vc_refl (a : VS) : vc a a = .eq := by
-  simp [vc, tcmp]
-
-theorem good_point (v : VS) (h : PreOK v.2.2.2) : goodR (pointR v) :=
-  ⟨by simp [validR, pointR, vc_refl], rfl, h, h⟩
+theorem ok_point (v : VS) (h : VOK v) : okR (pointR v) :=
+  ⟨by simp [validR, pointR, vc_refl], h, h⟩
 
 theorem allows_point (w v : VS) : allowsR (pointR w) v = (vc w v == .eq) := by
   simp only [pointR, allowsR]
@@ -476,10 +359,10 @@ theorem allows_toR (c : CM) (h : PieceOK c) (v : VS) : allowsR (toR c) v = allow
   | empty => exact h.elim
   | any => exact h.elim
 
-theorem good_toR (c : CM) (h : PieceOK c) : goodR (toR c) := by
+theorem ok_toR (c : CM) (h : PieceOK c) : okR (toR c) := by
   cases c with
-  | ver w => exact good_point w h
-  | range r => exact h.1
+  | ver w => exact ok_point w h
+  | range r => exact ⟨h.1.valid, h.1.2⟩
   | empty => exact h.elim
   | any => exact h.elim
 
@@ -514,21 +397,21 @@ theorem any_congr_mem {α : Type} : ∀ (l : List α) (f g : α → Bool), (∀ 
     simp only [List.any_cons, h x List.mem_cons_self,
       any_congr_mem xs f g (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
-theorem toRs_good (g : GM) (hg : ValidG g) : (∀ r ∈ toRs g, goodR r) ∧ SortedR (toRs g) ∧
+theorem toRs_good (g : GM) (hg : ValidG g) : (∀ r ∈ toRs g, okR r) ∧ SortedR (toRs g) ∧
     ∀ v, allowsL (toRs g) v = allowsG g v := by
   match g, hg with
   | .one .empty, _ => exact ⟨by simp [toRs], trivial, fun v => rfl⟩
   | .one (.ver w), hw =>
-    refine ⟨by simpa [toRs] using good_point w hw, trivial, fun v => ?_⟩
+    refine ⟨by simpa [toRs] using ok_point w hw, trivial, fun v => ?_⟩
     simp [toRs, allowsL, allowsG, allowsC, allows_point]
   | .one (.range r), hr =>
-    have good : goodR r := hr
+    have good : okR r := ⟨hr.valid, hr.2⟩
     exact ⟨by simpa [toRs] using good, trivial, fun v => by simp [toRs, allowsL, allowsG, allowsC]⟩
   | .union ps, ⟨_, oks, chain⟩ =>
     refine ⟨?_, sorted_toR ps oks chain, fun v => ?_⟩
     · intro r hr
       obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hr
-      exact good_toR c (oks c hc)
+      exact ok_toR c (oks c hc)
     · simp only [toRs, allowsL, allowsG, anyC, List.any_map]
       exact any_congr_mem ps _ _ (fun c hc => allows_toR c (oks c hc) v)
 
@@ -573,16 +456,16 @@ theorem allows_version_meet (g : GM) (x v : VS) :
 
 open Elixir.HexSolver in
 theorem intersect_union_gm (ps : List CM) (hp : UnionOK ps) (b : GM) (hb : ValidG b) (n : Nat) :
-    ∃ g : GM, Constraint.«intersect/2» (DT (n + (ps.length + (toRs b).length) + 2)) (unionL ps) b.term =
-      .ok g.term ∧ ∀ v, allowsG g v = (anyC ps v && allowsG b v) := by
+    ∃ g : GM, Constraint.«intersect/2» (DT (n + (ps.length + (toRs b).length) + 3)) (unionL ps) b.term =
+      .ok g.term ∧ ∀ v, VOK v → allowsG g v = (anyC ps v && allowsG b v) := by
   obtain ⟨gp, sp, ap⟩ := toRs_good (.union ps) hp
   obtain ⟨gb, sb, ab⟩ := toRs_good b hb
   obtain ⟨g, hg, ag⟩ := do_intersect_spec (ps.length + (toRs b).length) (ps.map toR) (toRs b) []
     (by simp) gp sp gb sb (by simp) n
-  refine ⟨g, ?_, fun v => ?_⟩
+  refine ⟨g, ?_, fun v hv => ?_⟩
   · rw [intersect_union_code _ _ (ofTable_inner _ _), to_ranges_code _ (.union ps) hp, to_ranges_code _ b hb]
     exact hg
-  · rw [ag, ab]
+  · rw [ag v hv, ab]
     have := ap v
     simp only [toRs] at this
     simp [anyC, this, allowsG]
@@ -591,66 +474,70 @@ open Elixir.HexSolver in
 /-- `intersect/2` on two constraints, from some call depth on. -/
 theorem intersect_gm (a b : GM) (ha : ValidG a) (hb : ValidG b) :
     ∃ K, ∀ n, ∃ g : GM, Constraint.«intersect/2» (DT (n + K)) a.term b.term = .ok g.term ∧
-      ∀ v, allowsG g v = (allowsG a v && allowsG b v) := by
+      ∀ v, VOK v → allowsG g v = (allowsG a v && allowsG b v) := by
   match a, ha, b, hb with
   | .one .empty, _, b, _ =>
-    exact ⟨1, fun n => ⟨.one .empty, intersect_empty_code _ _ (ofTable_inner _ _) _, fun v => rfl⟩⟩
+    exact ⟨1, fun n => ⟨.one .empty, intersect_empty_code _ _ (ofTable_inner _ _) _, fun v _ => rfl⟩⟩
   | .one (.ver x), _, b, _ =>
-    refine ⟨2, fun n => ⟨if allowsG b x then .one (.ver x) else .one .empty, ?_, fun v => allows_version_meet b x v⟩⟩
+    refine ⟨2, fun n => ⟨if allowsG b x then .one (.ver x) else .one .empty, ?_,
+      fun v _ => allows_version_meet b x v⟩⟩
     rw [intersect_ver_code (DT (n + 2)) (DT (n + 1)) (ofTable_inner _ _) x b.term (allowsG b x)
       (allowsG_code n b x)]
     cases allowsG b x <;> rfl
   | .one .any, ha, _, _ => exact ha.elim
   | .one (.range l), _, .one .empty, _ =>
     exact ⟨1, fun n => ⟨.one .empty, intersect_range_empty_code _ _ (ofTable_inner _ _) l,
-      fun v => by simp [allowsG, allowsC]⟩⟩
+      fun v _ => by simp [allowsG, allowsC]⟩⟩
   | .one (.range l), _, .one (.ver x), _ =>
-    refine ⟨1, fun n => ⟨if allowsR l x then .one (.ver x) else .one .empty, ?_, fun v => ?_⟩⟩
+    refine ⟨1, fun n => ⟨if allowsR l x then .one (.ver x) else .one .empty, ?_, fun v _ => ?_⟩⟩
     · rw [intersect_range_ver_code _ _ (ofTable_inner _ _)]
       cases allowsR l x <;> rfl
     · exact (allows_version_meet (.one (.range l)) x v).trans (Bool.and_comm _ _)
   | .one (.range l), hl, .one (.range r), hr =>
-    obtain ⟨c, hc, -⟩ := intersect_model l r (0, 0, 0, .nil) hl.1 hr.1
-    refine ⟨1, fun n => ⟨.one c, intersect_code _ _ (ofTable_inner _ _) l r c hc, fun v => ?_⟩⟩
-    obtain ⟨c', hc', m⟩ := intersect_model l r v hl.1 hr.1
+    obtain ⟨c, hc, -⟩ := intersect_model l r minV minV_ok hl.2 hr.2
+    refine ⟨1, fun n => ⟨.one c, intersect_code _ _ (ofTable_inner _ _) l r c hl.2 hr.2 hc, fun v hv => ?_⟩⟩
+    obtain ⟨c', hc', m⟩ := intersect_model l r v hv hl.2 hr.2
     rw [hc] at hc'
     cases hc'
     exact m
   | .one (.range l), _, .one .any, hb => exact hb.elim
   | .one (.range l), hl, .union ps, hp =>
-    refine ⟨ps.length + 4, fun n => ?_⟩
+    refine ⟨ps.length + 5, fun n => ?_⟩
     obtain ⟨g, hg, ag⟩ := intersect_union_gm ps hp (.one (.range l)) hl n
-    refine ⟨g, ?_, fun v => ?_⟩
-    · rw [show n + (ps.length + 4) = (n + (ps.length + (toRs (.one (.range l))).length) + 2) + 1 by
+    refine ⟨g, ?_, fun v hv => ?_⟩
+    · rw [show n + (ps.length + 5) = (n + (ps.length + (toRs (.one (.range l))).length) + 3) + 1 by
         simp [toRs]; omega]
       rw [intersect_range_union_code _ _ (ofTable_inner _ _)]
       exact hg
-    · rw [ag, Bool.and_comm]
+    · rw [ag v hv, Bool.and_comm]
       rfl
   | .union ps, hp, b, hb =>
-    refine ⟨ps.length + (toRs b).length + 2, fun n => ?_⟩
+    refine ⟨ps.length + (toRs b).length + 3, fun n => ?_⟩
     obtain ⟨g, hg, ag⟩ := intersect_union_gm ps hp b hb n
     refine ⟨g, ?_, ag⟩
-    rw [show n + (ps.length + (toRs b).length + 2) = n + (ps.length + (toRs b).length) + 2 by omega]
+    rw [show n + (ps.length + (toRs b).length + 3) = n + (ps.length + (toRs b).length) + 3 by omega]
     exact hg
 
 theorem intersect_allows_any (left right version : Term)
-    (requires : «intersect_allows_any:requires/3» left right version = .ok Term.true) :
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «intersect_allows_any:requires/3» Erlang.program.fun_table depth left right version =
+        .ok Term.true) :
     ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
       Lynx.apply «intersect_allows_any:ensures/3» Erlang.program.fun_table depth left right version =
         .ok Term.true := by
-  simp only [«intersect_allows_any:requires/3», Term.«true», Except.andAlso_eq_true] at requires
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «intersect_allows_any:requires/3», Term.«true», Except.andAlso_eq_true] at requires
   obtain ⟨⟨hl, hr⟩, hv⟩ := requires
   obtain ⟨a, ha, va⟩ := constraint_spec hl
   obtain ⟨b, hb, vb⟩ := constraint_spec hr
-  obtain ⟨w, hw⟩ := version_vs hv
+  obtain ⟨w, hw, wk⟩ := version_vs hv
   obtain ⟨K, hK⟩ := intersect_gm a b va vb
   refine ⟨K + 1, fun depth hd => ?_⟩
   obtain ⟨g, hg, ag⟩ := hK (depth - K)
   rw [show depth - K + K = depth by omega] at hg
   obtain ⟨m, rfl⟩ : ∃ m, depth = m + 1 := ⟨depth - 1, by omega⟩
   simp only [Lynx.apply_eq, «intersect_allows_any:ensures/3», ha, hb, hw, bind, Except.bind, hg,
-    allowsG_code, ag, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
+    allowsG_code, ag w wk, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
   rfl
 
 end HexSolverLaws

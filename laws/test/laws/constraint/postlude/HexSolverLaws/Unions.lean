@@ -19,42 +19,6 @@ namespace HexSolverLaws
 
 open Elixir.HexSolver.ConstraintLawsTest
 
-/-- The dispatcher of the program at a call depth. -/
-abbrev DT (n : Nat) : Dispatcher := Dispatcher.ofTable Erlang.program.fun_table n
-
-/-- A union of the given pieces. -/
-@[reducible] def unionL (ps : List CM) : Term :=
-  .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Union"),
-    (.atom "ranges", Term.list (ps.map CM.term))]
-
-/-- Some piece allows the version. -/
-def anyC (ps : List CM) (v : VS) : Bool := ps.any (allowsC · v)
-
-theorem is_list_list (l : List Term) : Erlang.erlang.«is_list/1» (Term.list l) = .ok Term.true := by
-  cases l <;> rfl
-
-theorem predicate_allows (n : Nat) (ps : List CM) (v : VS) :
-    Elixir.Enum.«predicate_list/3» (DT (n + 1)) (Term.list (ps.map CM.term)) (.atom "false")
-        (.function false "Elixir.HexSolver.Constraint" "-allows?/2-fun-0-" 1 #[v.term]) =
-      .ok (boolT (anyC ps v)) := by
-  induction ps with
-  | nil => simp [Elixir.Enum.«predicate_list/3», anyC]
-  | cons c cs ih =>
-    rw [Elixir.Enum.«predicate_list/3».eq_def]
-    simp only [List.map_cons, allows_fun, constraint_allows_code]
-    cases h : allowsC c v <;>
-      simp [anyC, h, Term.isMember, Erlang.erlang.«==/2», Erlang.erlang.«not/1»] at ih ⊢ <;>
-      exact ih
-
-open Elixir.HexSolver in
-/-- `allows?/2` on a union is true when some piece allows the version. -/
-theorem allows_unionL (n : Nat) (ps : List CM) (v : VS) :
-    Constraint.«allows?/2» (DT (n + 1)) (unionL ps) v.term = .ok (boolT (anyC ps v)) := by
-  simp only [Constraint.«allows?/2», unionL]
-  hs_maps
-  simp [Elixir.Enum.«any?/2», is_list_list, predicate_allows]
-
-
 /-! ### The constraints `constraint?/1` accepts -/
 
 /-- The range a piece stands for, as `to_range/1` builds it. -/
@@ -64,17 +28,23 @@ def toR : CM → RM
   | .empty => RM.unbounded
   | .any => RM.unbounded
 
-/-- A valid canonical range whose bounds have valid pre-release identifiers. -/
-def goodR (r : RM) : Prop := validR r = true ∧ canonR r = true ∧ bok r.lo ∧ bok r.hi
+/-- A range in the canonical form of `normalize/1` whose bounds are valid versions. -/
+def goodR (r : RM) : Prop := CanonR r ∧ r.ok
+
+theorem goodR.valid {r : RM} (h : goodR r) : validR r = true := by
+  obtain ⟨v, -, -, -, -, av, -⟩ := two_of_canon r h.1 h.2
+  exact valid_of_allows r v av
+
+theorem goodR.canon {r : RM} (h : goodR r) : canonR r = true := canonR_of r h.1
 
 /-- A piece of a union as `piece?/1` accepts it. -/
 def PieceOK : CM → Prop
-  | .ver v => PreOK v.2.2.2
+  | .ver v => VOK v
   | .range r => goodR r ∧ (r.lo.isSome || r.hi.isSome) = true
   | _ => False
 
 /-- `adjacent?/2` on two ranges. -/
-def adjR (l r : RM) : Bool := oeqB l.hi r.lo && ((l.ih && !r.il) || (!l.ih && r.il))
+def adjR (l r : RM) : Bool := (oeqB l.hi r.lo && ((l.ih && !r.il) || (!l.ih && r.il))) || succE l r
 
 /-- Consecutive pieces of a union. -/
 def Apart (p q : CM) : Prop := slowerC p q = true ∧ adjR (toR p) (toR q) = false
@@ -96,7 +66,7 @@ inductive GM where
 
 def ValidG : GM → Prop
   | .one .empty => True
-  | .one (.ver v) => PreOK v.2.2.2
+  | .one (.ver v) => VOK v
   | .one (.range r) => goodR r
   | .one .any => False
   | .union ps => UnionOK ps
@@ -130,13 +100,17 @@ theorem to_range_rm (r : RM) : Constraint.«to_range/1» r.term = .ok r.term := 
   simp [Constraint.«to_range/1», Term.getMapKeys]
 
 open Elixir.HexSolver in
-theorem adjacent_code (l r : RM) : Constraint.«adjacent?/2» l.term r.term = .ok (boolT (adjR l r)) := by
-  simp only [Constraint.«adjacent?/2», to_range_rm]
+theorem adjacent_code (D : Dispatcher) (l r : RM) (hr : r.ok) :
+    Constraint.«adjacent?/2» D l.term r.term = .ok (boolT (adjR l r)) := by
+  simp only [Constraint.«adjacent?/2», to_range_rm, bind, Except.bind, pure, Except.pure]
+  simp only [successor_edges_code D l r hr, adjR]
+  generalize succE l r = s
   obtain ⟨lo, hi, il, ih⟩ := l
   obtain ⟨lo', hi', il', ih'⟩ := r
   hs_maps
-  simp only [bterm_eq_code, adjR]
-  cases oeqB hi lo' <;> cases il <;> cases ih <;> cases il' <;> cases ih' <;> rfl
+  simp only [bterm_eq_code]
+  cases oeqB hi lo' <;> cases il <;> cases ih <;> cases il' <;> cases ih' <;> cases s <;>
+    simp [Erlang.erlang.«not/1»]
 
 theorem bterm_inj {a b : Option VS} (h : bterm a = bterm b) : a = b := by
   cases a <;> cases b <;> simp [bterm, VS.term] at h ⊢
@@ -149,36 +123,41 @@ theorem boolT_inj {a b : Bool} (h : boolT a = boolT b) : a = b := by
   cases a <;> cases b <;> simp_all
 
 theorem rm_term_inj {r s : RM} (h : r.term = s.term) : r = s := by
-  obtain ⟨lo, hi, il, ih⟩ := r
-  obtain ⟨lo', hi', il', ih'⟩ := s
-  simp only [RM.term, Term.map.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true] at h
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  rw [bterm_inj h1, bterm_inj h2, boolT_inj h3, boolT_inj h4]
+  obtain ⟨lo, hi, il, ih, a1⟩ := r
+  obtain ⟨lo', hi', il', ih', a2⟩ := s
+  cases a1 <;> cases a2 <;>
+    simp only [RM.term, RM.entries, RM.stdEntries, Bool.false_eq_true, ↓reduceIte, Term.map.injEq, List.cons.injEq,
+      Prod.mk.injEq, true_and, and_true, Term.atom.injEq, String.reduceEq, false_and, and_false] at h
+  · obtain ⟨h1, h2, h3, h4⟩ := h
+    rw [bterm_inj h1, bterm_inj h2, boolT_inj h3, boolT_inj h4]
+  · obtain ⟨h3, h1, h2, h4⟩ := h
+    rw [bterm_inj h1, bterm_inj h2, boolT_inj h3, boolT_inj h4]
 
-theorem range_good {r : Term} (h : «range?/1» r = .ok Term.true) (hc : «canonical?/1» r = .ok Term.true) :
+theorem range_good {D : Dispatcher} {r : Term} (h : «range?/1» r = .ok Term.true)
+    (hc : «canonical?/1» D r = .ok Term.true) :
     ∃ mn mx im iM l, r = .tuple #[mn, mx, im, iM] ∧ «range/1» r = .ok (RM.term l) ∧ goodR l ∧
       (l.lo = none → mn = .atom "nil") ∧ (l.hi = none → mx = .atom "nil") := by
   obtain ⟨mn, mx, im, iM, rfl, hn, hx, hi, hI, hv⟩ := range_spec h
-  obtain ⟨lo, hlo, plo, nlo⟩ := bound_pre hn
-  obtain ⟨hi', hhi, phi, nhi⟩ := bound_pre hx
+  obtain ⟨lo, hlo, plo, nlo⟩ := bound_opt hn
+  obtain ⟨hi', hhi, phi, nhi⟩ := bound_opt hx
   obtain ⟨il, rfl⟩ := bool_opt hi
   obtain ⟨ih, rfl⟩ := bool_opt hI
-  have built : «range/1» (.tuple #[mn, mx, boolT il, boolT ih]) = .ok (RM.term ⟨lo, hi', il, ih⟩) := by
+  have built : «range/1» (.tuple #[mn, mx, boolT il, boolT ih]) = .ok (RM.term ⟨lo, hi', il, ih, false⟩) := by
     simp only [«range/1», hlo, hhi]
     rfl
-  obtain ⟨l, hl, lv, lc, -, -⟩ := range_canon h hc
+  obtain ⟨l, hl, -, lk, la, lc⟩ := range_canon h hc
   rw [built] at hl
-  have e : RM.term ⟨lo, hi', il, ih⟩ = l.term := by simpa using hl
+  have e : RM.term ⟨lo, hi', il, ih, false⟩ = l.term := by simpa using hl
   cases rm_term_inj e
-  exact ⟨mn, mx, boolT il, boolT ih, _, rfl, built, ⟨lv, lc, plo, phi⟩, nlo, nhi⟩
+  exact ⟨mn, mx, boolT il, boolT ih, _, rfl, built, ⟨lc, lk⟩, nlo, nhi⟩
 
-theorem piece_spec {t : Term} (h : «piece?/1» t = .ok Term.true) :
+theorem piece_spec {D : Dispatcher} {t : Term} (h : «piece?/1» D t = .ok Term.true) :
     ∃ c, «constraint/1» t = .ok c.term ∧ PieceOK c := by
   rw [«piece?/1».eq_def] at h
   split at h
   · rename_i v
-    obtain ⟨a, b, c, p, rfl, hp⟩ := version_pre h
-    exact ⟨.ver (a, b, c, p), rfl, hp⟩
+    obtain ⟨w, rfl, hw⟩ := version_ok h
+    exact ⟨.ver w, rfl, hw⟩
   · rename_i r mn mx _ _
     simp only [Term.«true», Except.andAlso_eq_true, Except.orElse_eq_true] at h
     obtain ⟨⟨hr, hc⟩, hn⟩ := h
@@ -205,22 +184,28 @@ theorem piece_shape {c : CM} (h : PieceOK c) : (∃ x, c = .ver x) ∨ (∃ r, c
   | empty => exact h.elim
   | any => exact h.elim
 
+theorem toR_ok (c : CM) (h : PieceOK c) : (toR c).ok := by
+  cases c with
+  | ver v => exact ⟨h, h⟩
+  | range r => exact h.1.2
+  | _ => exact h.elim
+
 open Elixir.HexSolver in
-theorem adjacent_piece_code (c d : CM) (hc : PieceOK c) (hd : PieceOK d) :
-    Constraint.«adjacent?/2» c.term d.term = .ok (boolT (adjR (toR c) (toR d))) := by
-  rw [← adjacent_code]
+theorem adjacent_piece_code (D : Dispatcher) (c d : CM) (hc : PieceOK c) (hd : PieceOK d) :
+    Constraint.«adjacent?/2» D c.term d.term = .ok (boolT (adjR (toR c) (toR d))) := by
+  rw [← adjacent_code D _ _ (toR_ok d hd)]
   simp only [Constraint.«adjacent?/2», to_range_code c hc, to_range_code d hd, to_range_rm]
 
-theorem apart_code (c d : CM) (hc : PieceOK c) (hd : PieceOK d) :
-    «apart?/2» c.term d.term = .ok (boolT (slowerC c d && !adjR (toR c) (toR d))) := by
-  simp only [«apart?/2», slowerC_code c d (piece_shape hc) (piece_shape hd), adjacent_piece_code c d hc hd,
+theorem apart_code (D : Dispatcher) (c d : CM) (hc : PieceOK c) (hd : PieceOK d) :
+    «apart?/2» D c.term d.term = .ok (boolT (slowerC c d && !adjR (toR c) (toR d))) := by
+  simp only [«apart?/2», slowerC_code c d (piece_shape hc) (piece_shape hd), adjacent_piece_code D c d hc hd,
     bind, Except.bind, not_boolT, andAlso_ok_boolT]
 
 theorem constraints_cons (h t : Term) :
     «constraints/1» (.cons h t) = (do let a ← «constraint/1» h; let b ← «constraints/1» t; pure (.cons a b)) := by
   rw [«constraints/1».eq_def]
 
-theorem pieces_spec : ∀ {t : Term}, «pieces?/1» t = .ok Term.true →
+theorem pieces_spec {D : Dispatcher} : ∀ {t : Term}, «pieces?/1» D t = .ok Term.true →
     ∃ p ps h rest, t = .cons h rest ∧ «constraint/1» h = .ok p.term ∧
       «constraints/1» t = .ok (Term.list ((p :: ps).map CM.term)) ∧ (∀ x ∈ p :: ps, PieceOK x) ∧ ChainA (p :: ps) := by
   intro t ht
@@ -239,7 +224,7 @@ theorem pieces_spec : ∀ {t : Term}, «pieces?/1» t = .ok Term.true →
     obtain ⟨rfl, rfl⟩ := e
     obtain ⟨c, hc, okc⟩ := piece_spec hp
     have okq : PieceOK q := oks q List.mem_cons_self
-    simp only [hc, hq, bind, Except.bind, apart_code c q okc okq, Except.ok.injEq, boolT_true_iff,
+    simp only [hc, hq, bind, Except.bind, apart_code D c q okc okq, Except.ok.injEq, boolT_true_iff,
       Bool.and_eq_true, Bool.not_eq_true'] at ha
     refine ⟨c, q :: qs, piece, _, rfl, hc, ?_, ?_, ⟨ha.1, ha.2⟩, chain⟩
     · rw [constraints_cons, hc]
@@ -292,7 +277,7 @@ theorem some_allows_code (D : Dispatcher) (v : VS) :
     | .integer _ | .float _ | .atom _ | .reference _ | .function _ _ _ _ _ | .pid _ | .tuple _ | .map _
     | .bitstring _ _ _ => simp [«constraints/1»] at h
 
-theorem union_spec {t : Term} (h : «constraint?/1» (.tuple #[.atom "union", t]) = .ok Term.true) :
+theorem union_spec {D : Dispatcher} {t : Term} (h : «constraint?/1» D (.tuple #[.atom "union", t]) = .ok Term.true) :
     ∃ ps, «constraint/1» (.tuple #[.atom "union", t]) = .ok (unionL ps) ∧
       «constraints/1» t = .ok (Term.list (ps.map CM.term)) ∧ UnionOK ps := by
   rw [«constraint?/1».eq_def] at h
@@ -321,27 +306,29 @@ theorem union_spec {t : Term} (h : «constraint?/1» (.tuple #[.atom "union", t]
   · simp at h
 
 theorem union_pieces_allows (pieces version : Term)
-    (requires : «union_pieces_allows:requires/2» pieces version = .ok Term.true) :
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «union_pieces_allows:requires/2» Erlang.program.fun_table depth pieces version = .ok Term.true) :
     ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
       Lynx.apply «union_pieces_allows:ensures/2» Erlang.program.fun_table depth pieces version =
         .ok Term.true := by
-  simp only [«union_pieces_allows:requires/2», Term.«true», Except.andAlso_eq_true] at requires
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «union_pieces_allows:requires/2», Term.«true», Except.andAlso_eq_true] at requires
   obtain ⟨hu, hv⟩ := requires
   obtain ⟨ps, hc, hps, -⟩ := union_spec hu
-  obtain ⟨w, hw⟩ := version_vs hv
+  obtain ⟨w, hw, -⟩ := version_vs hv
   refine from_depth_one fun n => ?_
   simp only [Lynx.apply_eq, «union_pieces_allows:ensures/2», hc, hw, bind, Except.bind, allows_unionL,
     some_allows_code _ w ps pieces hps, boolT_eq_boolT, beq_self_eq_true]
   rfl
 
-theorem constraint_spec {t : Term} (h : «constraint?/1» t = .ok Term.true) :
+theorem constraint_spec {D : Dispatcher} {t : Term} (h : «constraint?/1» D t = .ok Term.true) :
     ∃ g, «constraint/1» t = .ok g.term ∧ ValidG g := by
   have h0 := h
   rw [«constraint?/1».eq_def] at h
   split at h
   · exact ⟨.one .empty, rfl, trivial⟩
-  · obtain ⟨a, b, c, p, rfl, hp⟩ := version_pre h
-    exact ⟨.one (.ver (a, b, c, p)), rfl, hp⟩
+  · obtain ⟨w, rfl, hw⟩ := version_ok h
+    exact ⟨.one (.ver w), rfl, hw⟩
   · simp only [Term.«true», Except.andAlso_eq_true] at h
     obtain ⟨mn, mx, im, iM, l, -, built, good, -, -⟩ := range_good h.1 h.2
     exact ⟨.one (.range l), by simpa [«constraint/1»] using built, good⟩

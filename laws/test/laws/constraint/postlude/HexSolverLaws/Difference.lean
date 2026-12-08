@@ -1,8 +1,7 @@
 module
 
 public import Lynx
-public import HexSolverLaws.AnyAll
-public import HexSolverLaws.Union
+public import HexSolverLaws.FromList
 
 @[expose] public section
 
@@ -35,7 +34,7 @@ def beforeR (l r : RM) : Option (Option CM) :=
       match l.lo with
       | some a => if l.il && !r.il then some (some (.ver a)) else none
       | none => none
-    else some (some (.range ⟨l.lo, r.lo, l.il, !r.il⟩))
+    else some (some (.range ⟨l.lo, r.lo, l.il, !r.il, false⟩))
   else some none
 
 /-- The part of `l` above `r`, as `beforeR`. -/
@@ -45,7 +44,7 @@ def afterR (l r : RM) : Option (Option CM) :=
       match l.hi with
       | some a => if l.ih && !r.ih then some (some (.ver a)) else none
       | none => none
-    else some (some (.range ⟨r.hi, l.hi, !r.ih, l.ih⟩))
+    else some (some (.range ⟨r.hi, l.hi, !r.ih, l.ih, false⟩))
   else some none
 
 /-- A result of `difference/2`: one constraint, or a union of two. -/
@@ -58,12 +57,32 @@ inductive DM where
   | .two a b => .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Union"),
       (.atom "ranges", Term.list [a.term, b.term])]
 
-/-- The final `cond` of `difference/2` on the parts below and above. -/
-def joinD : Option CM → Option CM → DM
-  | none, none => .one .empty
-  | none, some a => .one a
-  | some b, none => .one b
-  | some b, some a => .two b a
+/-- A result of `from_list/1` of at most two constraints. -/
+def dmOf : List CM → DM
+  | [] => .one .empty
+  | [c] => .one c
+  | a :: b :: _ => .two a b
+
+/-- The parts below and above that `difference/2` passes to `from_list/1`. -/
+def partsL (b a : Option CM) : List CM := [b, a].filterMap id
+
+/-- `from_list/1` of the parts below and above. -/
+def joinD (b a : Option CM) : DM := dmOf (fromLs (partsL b a))
+
+theorem fromLs_length (cs : List CM) : (fromLs cs).length ≤ cs.length := by
+  unfold fromLs
+  exact Nat.le_trans (List.length_filter_le _ _) (by simp)
+
+theorem dmOf_term (ps : List CM) (h : ps.length ≤ 2) : (dmOf ps).term = fromT ps := by
+  match ps, h with
+  | [], _ => rfl
+  | [_], _ => rfl
+  | [_, _], _ => rfl
+
+theorem joinD_term (b a : Option CM) : (joinD b a).term = fromT (fromLs (partsL b a)) := by
+  apply dmOf_term
+  refine Nat.le_trans (fromLs_length _) ?_
+  cases b <;> cases a <;> simp [partsL]
 
 /-- `difference/2` on two ranges, or `none` when it raises. -/
 def diffR (l r : RM) : Option DM :=
@@ -90,13 +109,42 @@ theorem map_eq_nil (m : List (Term × Term)) : Erlang.erlang.«==/2» (.map m) (
   simp [Erlang.erlang.«==/2»]
   try (rw [Term.compare_step]; simp [Term.Compare.compareStep])
 
+theorem reject_nil_cons (n : Nat) (rest : Term) :
+    Elixir.Enum.«reject_list/2» (DT n) (.cons (.atom "nil") rest)
+        (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 1 #[]) =
+      Elixir.Enum.«reject_list/2» (DT n) rest
+        (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 1 #[]) := by
+  rw [Elixir.Enum.«reject_list/2».eq_def]
+  simp only
+  rw [Erlang.program.«Elixir.HexSolver.Constraint:-difference/2-fun-0-/1».pure]
+  simp [Elixir.HexSolver.Constraint.«-difference/2-fun-0-/1», Erlang.erlang.«==/2», Term.isMember]
+
+theorem reject_map_cons (n : Nat) (m : List (Term × Term)) (rest : Term) :
+    Elixir.Enum.«reject_list/2» (DT n) (.cons (.map m) rest)
+        (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 1 #[]) =
+      (do let t ← Elixir.Enum.«reject_list/2» (DT n) rest
+            (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 1 #[])
+          pure (.cons (.map m) t)) := by
+  rw [Elixir.Enum.«reject_list/2».eq_def]
+  simp only
+  rw [Erlang.program.«Elixir.HexSolver.Constraint:-difference/2-fun-0-/1».pure]
+  simp [Elixir.HexSolver.Constraint.«-difference/2-fun-0-/1», map_eq_nil, Term.isMember]
+
+theorem reject_nil (n : Nat) :
+    Elixir.Enum.«reject_list/2» (DT n) .nil
+        (.function false "Elixir.HexSolver.Constraint" "-difference/2-fun-0-" 1 #[]) = .ok .nil := by
+  rw [Elixir.Enum.«reject_list/2».eq_def]
+  rfl
+
 set_option maxHeartbeats 4000000 in
 open Elixir.HexSolver in
-theorem diff_code (D D' : Dispatcher) (hD : D.inner = some D') (l r : RM) (d : DM) (h : diffR l r = some d) :
-    Constraint.«difference/2» D l.term r.term = .ok d.term := by
+theorem diff_parts_code (D D' : Dispatcher) (hD : D.inner = some D') (n : Nat) (hn : D' = DT n) (l r : RM)
+    (b a : Option CM) (hb : beforeR l r = some b) (ha : afterR l r = some a) :
+    Constraint.«difference/2» D l.term r.term =
+      if anyR l r then Constraint.«from_list/1» D' (Term.list ((partsL b a).map CM.term)) else .ok l.term := by
   obtain ⟨_, _, _, inner, _, _⟩ := D
   simp only at hD
-  subst hD
+  subst hD hn
   obtain ⟨lo, hi, il, ih⟩ := l
   obtain ⟨lo', hi', il', ih'⟩ := r
   simp only [Constraint.«difference/2»]
@@ -107,22 +155,19 @@ theorem diff_code (D D' : Dispatcher) (hD : D.inner = some D') (l r : RM) (d : D
   · rename_i heq; simp at heq
   split
   · rename_i heq; simp at heq
-  simp only [diffR, beforeR, afterR] at h
-  revert h
-  cases anyR ⟨lo, hi, il, ih⟩ ⟨lo', hi', il', ih'⟩
-  · simp only [Bool.false_eq_true, ite_false, Option.some.injEq]
-    intro h; subst h; rfl
-  cases alower ⟨lo, hi, il, ih⟩ ⟨lo', hi', il', ih'⟩ <;> cases ahigher ⟨lo, hi, il, ih⟩ ⟨lo', hi', il', ih'⟩ <;>
-    simp only [Bool.false_eq_true, ite_true, ite_false] <;> intro h
-  all_goals (cases lo <;> cases lo' <;> cases hi <;> cases hi' <;> (try simp only [bterm, VS.term]) <;> hs_vers <;>
-    hs_bool <;> simp only [Term.«true», Term.«false», oeqB, joinD] at h ⊢ <;> hs_bool)
-  all_goals (try simp only [not_boolT, map_eq_nil, Bool.false_eq_true, ite_true, ite_false,
-    andAlso_ok_boolT, Term.«false»] at h ⊢)
-  all_goals (try (simp only [Option.some.injEq] at h; subst h; rfl))
-  all_goals (try (simp at h; done))
+  simp only [beforeR, afterR] at hb ha
+  revert hb ha
+  cases anyR ⟨lo, hi, il, ih, _⟩ ⟨lo', hi', il', ih', _⟩
+  · simp
+  cases alower ⟨lo, hi, il, ih, _⟩ ⟨lo', hi', il', ih', _⟩ <;> cases ahigher ⟨lo, hi, il, ih, _⟩ ⟨lo', hi', il', ih', _⟩ <;>
+    simp only [Bool.false_eq_true, ite_true, ite_false] <;> intro hb ha
+  all_goals (cases lo <;> cases lo' <;> cases hi <;> cases hi' <;> (try simp only [bterm, VS.term]) <;>
+    (try hs_vers) <;> (try hs_bool) <;> (try simp only [Term.«true», Term.«false», oeqB] at hb ha ⊢) <;>
+    (try hs_bool))
+  all_goals (try simp only [not_boolT, Bool.false_eq_true, ite_true, ite_false, andAlso_ok_boolT] at hb ha ⊢)
   all_goals (repeat' hs_eq)
   all_goals (cases il <;> cases ih <;> cases il' <;> cases ih' <;>
-    simp [map_eq_nil, Term.«false»] at h ⊢ <;> (try subst h) <;> (try rfl))
+    simp [Elixir.Enum.«reject/2», reject_nil_cons, reject_map_cons, reject_nil, partsL] at hb ha ⊢ <;> (try subst hb) <;> (try subst ha) <;> (try rfl))
 
 /-- Membership in a part that may be missing. -/
 def optC : Option CM → VS → Bool
@@ -134,8 +179,20 @@ def allowsD (d : DM) (v : VS) : Bool :=
   | .one c => allowsC c v
   | .two a b => allowsC a v || allowsC b v
 
-theorem join_allows (b a : Option CM) (v : VS) : allowsD (joinD b a) v = (optC b v || optC a v) := by
-  cases b <;> cases a <;> simp [joinD, allowsD, optC, allowsC]
+theorem allowsD_dmOf (ps : List CM) (h : ps.length ≤ 2) (v : VS) : allowsD (dmOf ps) v = anyC ps v := by
+  match ps, h with
+  | [], _ => rfl
+  | [_], _ => simp [dmOf, allowsD, anyC]
+  | [_, _], _ => simp [dmOf, allowsD, anyC]
+
+/-- The parts are constraints `from_list/1` normalizes. -/
+def PartsOK (b a : Option CM) : Prop := ∀ c ∈ partsL b a, AccOK c
+
+theorem join_allows (b a : Option CM) (ok : PartsOK b a) (v : VS) (hv : VOK v) :
+    allowsD (joinD b a) v = (optC b v || optC a v) := by
+  rw [joinD, allowsD_dmOf _ (Nat.le_trans (fromLs_length _) (by cases b <;> cases a <;> simp [partsL])),
+    anyC_fromLs _ ok v hv]
+  cases b <;> cases a <;> simp [partsL, anyC, optC]
 
 theorem high_flip (b v : VS) (i : Bool) : highOK (some b) (!i) v = !lowOK (some b) i v := by
   hs_keys [b.key, v.key]
@@ -263,7 +320,56 @@ theorem diff_some (l r : RM) : ∃ d, diffR l r = some d := by
   · simp [hb, ha]
   · simp
 
-theorem diff_model (l r : RM) (v : VS) (d : DM) (h : diffR l r = some d) :
+theorem before_acc (l r : RM) (lk : l.ok) (rk : r.ok) (c : CM) (h : beforeR l r = some (some c)) : AccOK c := by
+  unfold beforeR at h
+  split at h
+  · split at h
+    · split at h
+      · split at h
+        · cases h; rename_i a ha _; have h1 : bok l.lo := lk.1; rw [ha] at h1; exact h1
+        · cases h
+      · cases h
+    · cases h; exact ⟨lk.1, rk.1⟩
+  · cases h
+
+theorem after_acc (l r : RM) (lk : l.ok) (rk : r.ok) (c : CM) (h : afterR l r = some (some c)) : AccOK c := by
+  unfold afterR at h
+  split at h
+  · split at h
+    · split at h
+      · split at h
+        · cases h; rename_i a ha _; have h1 : bok l.hi := lk.2; rw [ha] at h1; exact h1
+        · cases h
+      · cases h
+    · cases h; exact ⟨rk.2, lk.2⟩
+  · cases h
+
+theorem parts_ok (l r : RM) (lk : l.ok) (rk : r.ok) (b a : Option CM) (hb : beforeR l r = some b)
+    (ha : afterR l r = some a) : PartsOK b a := by
+  intro c hc
+  cases b <;> cases a <;> simp [partsL] at hc
+  · subst hc; exact after_acc l r lk rk _ ha
+  · subst hc; exact before_acc l r lk rk _ hb
+  · rcases hc with rfl | rfl
+    · exact before_acc l r lk rk _ hb
+    · exact after_acc l r lk rk _ ha
+
+open Elixir.HexSolver in
+theorem diff_code (n : Nat) (l r : RM) (lk : l.ok) (rk : r.ok) (d : DM) (h : diffR l r = some d) :
+    Constraint.«difference/2» (DT (n + 2)) l.term r.term = .ok d.term := by
+  obtain ⟨b, hb⟩ := before_some l r
+  obtain ⟨a, ha⟩ := after_some l r
+  rw [diff_parts_code (DT (n + 2)) (DT (n + 1)) rfl (n + 1) rfl l r b a hb ha]
+  unfold diffR at h
+  by_cases an : anyR l r = true
+  · simp only [an, ite_true, hb, ha, Option.some.injEq] at h ⊢
+    subst h
+    rw [from_list_code n _ (parts_ok l r lk rk b a hb ha), joinD_term]
+  · simp only [an, Bool.false_eq_true, ite_false, Option.some.injEq] at h ⊢
+    subst h
+    rfl
+
+theorem diff_model (l r : RM) (v : VS) (hv : VOK v) (lk : l.ok) (rk : r.ok) (d : DM) (h : diffR l r = some d) :
     allowsD d v = (allowsR l v && !allowsR r v) := by
   unfold diffR at h
   by_cases an : anyR l r = true
@@ -271,7 +377,7 @@ theorem diff_model (l r : RM) (v : VS) (d : DM) (h : diffR l r = some d) :
     obtain ⟨a, ha⟩ := after_some l r
     simp only [an, ite_true, hb, ha, Option.some.injEq] at h
     subst h
-    rw [join_allows, before_allows l r v b hb, after_allows l r v a ha]
+    rw [join_allows b a (parts_ok l r lk rk b a hb ha) v hv, before_allows l r v b hb, after_allows l r v a ha]
     simp only [anyR, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at an
     have g1 := gap_slower l r v an.2
     have g2 := gap_slower r l v an.1
@@ -293,13 +399,6 @@ theorem diff_model (l r : RM) (v : VS) (d : DM) (h : diffR l r = some d) :
 
 @[reducible] def unionT (a b : Term) : Term :=
   .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Union"), (.atom "ranges", Term.list [a, b])]
-
-/-- The function value `allows?/2` passes to `Enum.any?/2` calls `allows?/2` one level down. -/
-theorem allows_fun (n : Nat) (v h : Term) :
-    (Dispatcher.ofTable Erlang.program.fun_table (n + 1)).pure
-        (.function false "Elixir.HexSolver.Constraint" "-allows?/2-fun-0-" 1 #[v]) #[h] =
-      Elixir.HexSolver.Constraint.«allows?/2» (Dispatcher.ofTable Erlang.program.fun_table n) h v := by
-  rfl
 
 open Elixir.HexSolver in
 theorem allows_union_code (n : Nat) (a b : CM) (v : VS) :
@@ -327,14 +426,15 @@ theorem difference_range_allows (left right version : Term)
       Lynx.apply «difference_range_allows:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
   simp only [«difference_range_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
   obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨l, hl, -⟩ := range_rm hl
-  obtain ⟨r, hr, -⟩ := range_rm hr
-  obtain ⟨w, hw⟩ := version_vs hv
+  obtain ⟨l, hl, -, lk, -⟩ := range_rm hl
+  obtain ⟨r, hr, -, rk, -⟩ := range_rm hr
+  obtain ⟨w, hw, wk⟩ := version_vs hv
   obtain ⟨d, hd⟩ := diff_some l r
-  refine from_depth_one fun n => ?_
+  refine ⟨2, fun depth hd2 => ?_⟩
+  obtain ⟨n, rfl⟩ : ∃ n, depth = n + 2 := ⟨depth - 2, by omega⟩
   simp only [Lynx.apply_eq, «difference_range_allows:ensures/3», hl, hr, hw, bind, Except.bind,
-    diff_code _ _ (ofTable_inner _ n) l r d hd, allows_diff_code, allows_code, not_boolT, andAlso_ok_boolT, boolT_eq_boolT, diff_model l r w d hd,
-    beq_self_eq_true]
+    diff_code n l r lk rk d hd, allows_diff_code, allows_code, not_boolT, andAlso_ok_boolT, boolT_eq_boolT,
+    diff_model l r w wk lk rk d hd, beq_self_eq_true]
   rfl
 
 /-- `valid_part?/1`: ranges are valid, other constraints are accepted. -/
@@ -361,8 +461,8 @@ theorem valid_part_code (c : CM) : «valid_part?/1» c.term = .ok (boolT (validC
   | ver w => simp [«valid_part?/1», validC, Term.getMapKeys]
   | range r =>
     have := valid_code r
-    obtain ⟨lo, hi, il, ih⟩ := r
-    simp [«valid_part?/1», validC, Term.getMapKeys]
+    simp only [«valid_part?/1», validC]
+    hs_maps
     exact this
   | any => simp [«valid_part?/1», validC, Term.getMapKeys, Range.«valid?/1», Range.«version_compare/2»]
 
@@ -403,114 +503,8 @@ theorem slower_vr_code (a : VS) (r : RM) :
   cases lo <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> hs_bool <;> simp only [slowerC, vc, VS.key] <;>
     hs_ord
 
-theorem vc_swap (a b : VS) : vc a b = (vc b a).swap := by
-  unfold vc; exact tcmp_swap _ _
-
-theorem before_shape (l r : RM) (b : CM) (h : beforeR l r = some (some b)) :
-    ∃ y, r.lo = some y ∧ ((∃ x, b = .ver x ∧ vc x y = .eq ∧ r.il = false) ∨
-      (b = .range ⟨l.lo, some y, l.il, !r.il⟩ ∧ validR ⟨l.lo, some y, l.il, !r.il⟩ = true)) := by
-  unfold beforeR at h
-  obtain ⟨lo, hi, il, ih⟩ := l
-  obtain ⟨lo', hi', il', ih'⟩ := r
-  by_cases al : alower ⟨lo, hi, il, ih⟩ ⟨lo', hi', il', ih'⟩ = true
-  · simp only [al, ite_true] at h
-    cases lo' with
-    | none => cases lo <;> simp [alower] at al
-    | some y =>
-      refine ⟨y, rfl, ?_⟩
-      by_cases q : oeqB lo (some y) = true
-      · cases lo with
-        | none => simp [oeqB] at q
-        | some x =>
-          have e : vc x y = .eq := by simpa [oeqB] using q
-          simp only [alower, e, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at al
-          simp only [q, al, Bool.not_false, Bool.and_self, ite_true, Option.some.injEq] at h
-          exact .inl ⟨x, h.symm, e, al.2⟩
-      · simp only [q, Bool.false_eq_true, ite_false, Option.some.injEq] at h
-        refine .inr ⟨h.symm, ?_⟩
-        cases lo with
-        | none => rfl
-        | some x =>
-          simp only [oeqB, beq_iff_eq] at q
-          simp only [alower] at al
-          simp only [validR]
-          revert al q
-          cases vc x y <;> simp
-  · simp [al] at h
-
-theorem after_shape (l r : RM) (a : CM) (h : afterR l r = some (some a)) :
-    ∃ z, r.hi = some z ∧ ((∃ x, a = .ver x ∧ vc x z = .eq ∧ r.ih = false) ∨
-      (a = .range ⟨some z, l.hi, !r.ih, l.ih⟩ ∧ validR ⟨some z, l.hi, !r.ih, l.ih⟩ = true)) := by
-  unfold afterR at h
-  obtain ⟨lo, hi, il, ih⟩ := l
-  obtain ⟨lo', hi', il', ih'⟩ := r
-  by_cases ah : ahigher ⟨lo, hi, il, ih⟩ ⟨lo', hi', il', ih'⟩ = true
-  · simp only [ah, ite_true] at h
-    cases hi' with
-    | none => cases hi <;> simp [ahigher] at ah
-    | some z =>
-      refine ⟨z, rfl, ?_⟩
-      by_cases q : oeqB hi (some z) = true
-      · cases hi with
-        | none => simp [oeqB] at q
-        | some x =>
-          have e : vc x z = .eq := by simpa [oeqB] using q
-          simp only [ahigher, e, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at ah
-          simp only [q, ah, Bool.not_false, Bool.and_self, ite_true, Option.some.injEq] at h
-          exact .inl ⟨x, h.symm, e, ah.2⟩
-      · simp only [q, Bool.false_eq_true, ite_false, Option.some.injEq] at h
-        refine .inr ⟨h.symm, ?_⟩
-        cases hi with
-        | none => rfl
-        | some x =>
-          simp only [oeqB, beq_iff_eq] at q
-          simp only [ahigher] at ah
-          simp only [validR, vc_swap z x]
-          revert ah q
-          cases vc x z <;> simp [Ordering.swap]
-  · simp [ah] at h
-
-theorem parts_ordered (r : RM) (rv : validR r = true) (b a : CM) (y z : VS) (ly : r.lo = some y)
-    (hz : r.hi = some z)
-    (hb : (∃ x, b = .ver x ∧ vc x y = .eq ∧ r.il = false) ∨ (∃ lo il, b = .range ⟨lo, some y, il, !r.il⟩))
-    (ha : (∃ x, a = .ver x ∧ vc x z = .eq ∧ r.ih = false) ∨ (∃ hi ih, a = .range ⟨some z, hi, !r.ih, ih⟩)) :
-    slowerC b a = true := by
-  obtain ⟨lo, hi, il, ih⟩ := r
-  simp only at ly hz
-  subst ly hz
-  simp only [validR] at rv
-  rcases hb with ⟨x, rfl, ex, hil⟩ | ⟨lo', il', rfl⟩ <;> rcases ha with ⟨w, rfl, ew, hih⟩ | ⟨hi', ih', rfl⟩
-  · simp only at hil hih
-    subst hil hih
-    hs_keys [x.key, y.key, z.key, w.key]
-    revert rv ex ew
-    simp only [slowerC]
-    hs_rank
-    intro rv ex ew
-    hs_omega
-  · simp only at hil
-    subst hil
-    hs_keys [x.key, y.key, z.key]
-    revert rv ex
-    simp only [slowerC]
-    hs_rank
-    intro rv ex
-    hs_omega
-  · simp only at hih
-    subst hih
-    hs_keys [y.key, z.key, w.key]
-    revert rv ew
-    simp only [slowerC]
-    hs_rank
-    intro rv ew
-    hs_omega
-  · hs_keys [y.key, z.key]
-    revert rv
-    cases il <;> cases ih <;> simp only [slowerC, slower, Bool.not_true, Bool.not_false] <;> hs_rank <;> intro rv <;>
-      hs_omega
-
 theorem valid_parts_one (c : CM) : «valid_parts?/1» (DM.one c).term = «valid_part?/1» c.term := by
-  cases c <;> simp [«valid_parts?/1», Term.getMapKeys]
+  cases c <;> simp only [«valid_parts?/1», DM.term] <;> (try hs_maps) <;> rfl
 
 open Elixir.HexSolver.Constraints in
 theorem valid_parts_two (a b : CM) :
@@ -519,34 +513,6 @@ theorem valid_parts_two (a b : CM) :
         (Range.«strictly_lower?/2» a.term b.term) true := by
   simp only [DM.term, «valid_parts?/1», Term.list]
   hs_maps
-
-theorem before_valid (l r : RM) (b : CM) (h : beforeR l r = some (some b)) :
-    validC b = true ∧ (∃ y, r.lo = some y ∧
-      ((∃ x, b = .ver x ∧ vc x y = .eq ∧ r.il = false) ∨ (∃ lo il, b = .range ⟨lo, some y, il, !r.il⟩))) := by
-  obtain ⟨y, ly, (⟨x, rfl, e, hil⟩ | ⟨rfl, v⟩)⟩ := before_shape l r b h
-  · exact ⟨rfl, y, ly, .inl ⟨x, rfl, e, hil⟩⟩
-  · exact ⟨v, y, ly, .inr ⟨_, _, rfl⟩⟩
-
-theorem after_valid (l r : RM) (a : CM) (h : afterR l r = some (some a)) :
-    validC a = true ∧ (∃ z, r.hi = some z ∧
-      ((∃ x, a = .ver x ∧ vc x z = .eq ∧ r.ih = false) ∨ (∃ hi ih, a = .range ⟨some z, hi, !r.ih, ih⟩))) := by
-  obtain ⟨z, hz, (⟨x, rfl, e, hih⟩ | ⟨rfl, v⟩)⟩ := after_shape l r a h
-  · exact ⟨rfl, z, hz, .inl ⟨x, rfl, e, hih⟩⟩
-  · exact ⟨v, z, hz, .inr ⟨_, _, rfl⟩⟩
-
-theorem part_ver_or_range {c : CM} {y : VS} {i : Bool}
-    (h : (∃ x, c = .ver x ∧ vc x y = .eq ∧ i = false) ∨ (∃ lo il, c = .range ⟨lo, some y, il, !i⟩)) :
-    (∃ x, c = .ver x) ∨ (∃ r, c = .range r) := by
-  rcases h with ⟨x, rfl, -⟩ | ⟨lo, il, rfl⟩
-  · exact .inl ⟨x, rfl⟩
-  · exact .inr ⟨_, rfl⟩
-
-theorem part_ver_or_range' {c : CM} {z : VS} {i : Bool}
-    (h : (∃ x, c = .ver x ∧ vc x z = .eq ∧ i = false) ∨ (∃ hi ih, c = .range ⟨some z, hi, !i, ih⟩)) :
-    (∃ x, c = .ver x) ∨ (∃ r, c = .range r) := by
-  rcases h with ⟨x, rfl, -⟩ | ⟨hi, ih, rfl⟩
-  · exact .inl ⟨x, rfl⟩
-  · exact .inr ⟨_, rfl⟩
 
 open Elixir.HexSolver.Constraints in
 theorem slowerC_code (a b : CM) (ha : (∃ x, a = .ver x) ∨ (∃ r, a = .range r))
@@ -558,31 +524,284 @@ theorem slowerC_code (a b : CM) (ha : (∃ x, a = .ver x) ∨ (∃ r, a = .range
   · exact slower_rv_code l w
   · exact slower_code l r
 
-theorem diff_valid (l r : RM) (lv : validR l = true) (rv : validR r = true) (d : DM) (h : diffR l r = some d) :
-    «valid_parts?/1» d.term = .ok Term.true := by
+/-- A version, or a range in the canonical form of `normalize/1`. -/
+def CanonP : CM → Prop
+  | .ver x => VOK x
+  | .range y => CanonR y ∧ y.ok
+  | _ => False
+
+theorem highOK_congr (hi : Option VS) (ih : Bool) {u w : VS} (e : vc u w = .eq) :
+    highOK hi ih u = highOK hi ih w := by
+  cases hi <;> simp only [highOK, vc_eq_left e]
+
+theorem lowOK_congr (lo : Option VS) (il : Bool) {u w : VS} (e : vc u w = .eq) :
+    lowOK lo il u = lowOK lo il w := by
+  cases lo <;> simp only [lowOK, vc_eq_right e]
+
+/-- A canonical range allows each version between two it allows. -/
+theorem allows_between (y : RM) (u w : VS) (hu : lowOK y.lo y.il u = true) (hw : allowsR y w = true)
+    (le : vc u w ≠ .gt) : allowsR y u = true := by
+  simp only [allowsR, Bool.and_eq_true] at hw ⊢
+  refine ⟨hu, ?_⟩
+  cases e : vc u w
+  · exact highOK_mono hw.2 e
+  · rw [highOK_congr _ _ e]; exact hw.2
+  · exact absurd e le
+
+theorem canon_hi_mem (y : RM) (yc : CanonR y) (yk : y.ok) (h : VS) (hh : y.hi = some h) (hi : y.ih = true) :
+    allowsR y h = true := by
+  obtain ⟨v, -, hv, -, -, av, -⟩ := two_of_canon y yc yk
+  have hk : VOK h := by have := yk.2; rw [hh] at this; exact this
+  have vh : vc v h ≠ .gt := by
+    simp only [allowsR, Bool.and_eq_true] at av
+    have := av.2; rw [hh, hi] at this; simp only [highOK] at this
+    revert this; cases vc v h <;> simp
+  have lw : lowOK y.lo y.il h = true := by
+    simp only [allowsR, Bool.and_eq_true] at av
+    cases e : vc v h
+    · exact lowOK_mono av.1 e
+    · rw [← lowOK_congr _ _ e]; exact av.1
+    · exact absurd e vh
+  simp only [allowsR, lw, hh, hi, highOK, vc_refl, Bool.true_and]
+
+theorem canon_lo_mem (y : RM) (yc : CanonR y) (yk : y.ok) (m : VS) (hm : y.lo = some m) (hi : y.il = true) :
+    allowsR y m = true := by
+  obtain ⟨v, -, hv, -, -, av, -⟩ := two_of_canon y yc yk
+  have mv : vc m v ≠ .gt := by
+    simp only [allowsR, Bool.and_eq_true] at av
+    have := av.1; rw [hm, hi] at this; simp only [lowOK] at this
+    revert this; cases vc m v <;> simp
+  exact allows_between y m v (by rw [hm, hi]; simp [lowOK, vc_refl]) av mv
+
+/-- The maximum of a canonical range below a version is at most that version. -/
+theorem canon_hi_le (y : RM) (yc : CanonR y) (yk : y.ok) (g : VS) (hg : VOK g)
+    (below : ∀ v, VOK v → allowsR y v = true → vc v g = .lt) :
+    ∃ h, y.hi = some h ∧ vc h g ≠ .gt ∧ (y.ih = true → vc h g = .lt) := by
+  obtain ⟨w, -, hw, -, -, aw, -⟩ := two_of_canon y yc yk
+  have lw : lowOK y.lo y.il w = true := by simp only [allowsR, Bool.and_eq_true] at aw; exact aw.1
+  have wg := below w hw aw
+  cases hh : y.hi with
+  | none =>
+    have : allowsR y g = true := by
+      simp only [allowsR, hh, highOK, Bool.and_true]; exact lowOK_mono lw wg
+    have := below g hg this; rw [vc_refl] at this; cases this
+  | some h =>
+    refine ⟨h, rfl, ?_, ?_⟩
+    · intro hgt
+      have gh : vc g h = .lt := by rw [vc_swap, hgt]; rfl
+      have : allowsR y g = true := by
+        simp only [allowsR, hh, Bool.and_eq_true]
+        refine ⟨lowOK_mono lw wg, highOK_excl gh _⟩
+      have := below g hg this; rw [vc_refl] at this; cases this
+    · intro hi
+      exact below h (by have := yk.2; rw [hh] at this; exact this) (canon_hi_mem y yc yk h hh hi)
+
+/-- The minimum of a canonical range above a version is at least that version. -/
+theorem canon_lo_ge (z : RM) (zc : CanonR z) (zk : z.ok) (g : VS) (hg : VOK g)
+    (above : ∀ w, VOK w → allowsR z w = true → vc g w = .lt) :
+    ∃ m, z.lo = some m ∧ vc g m ≠ .gt ∧ (z.il = true → vc g m = .lt) := by
+  obtain ⟨w, -, hw, -, -, aw, -⟩ := two_of_canon z zc zk
+  have hw' : highOK z.hi z.ih w = true := by simp only [allowsR, Bool.and_eq_true] at aw; exact aw.2
+  cases hl : z.lo with
+  | none =>
+    have : allowsR z minV = true := by
+      simp only [allowsR, hl, lowOK, Bool.true_and]
+      cases e : vc minV w
+      · exact highOK_mono hw' e
+      · rw [highOK_congr _ _ e]; exact hw'
+      · exact absurd e (min_least w hw)
+    have := above minV minV_ok this
+    have := min_least g hg
+    rw [vc_swap] at this; simp_all [Ordering.swap]
+  | some m =>
+    have hm : VOK m := by have := zk.1; rw [hl] at this; exact this
+    refine ⟨m, rfl, ?_, ?_⟩
+    · intro hgt
+      -- `m < g`, so `nextV m` is in `z` and at most `g`
+      have mg : vc m g = .lt := by rw [vc_swap, hgt]; rfl
+      have nm := next_least m g hm.2.2.2 hg.2.2.2 mg
+      have mw : vc m w = .lt := by
+        have := above w hw aw
+        exact vc_lt_trans' mg this
+      have nw := next_least m w hm.2.2.2 hw.2.2.2 mw
+      have : allowsR z (nextV m) = true := by
+        apply allows_between z (nextV m) w _ aw nw
+        rw [hl]
+        cases z.il <;> simp [lowOK, next_lt m hm.2.2.2]
+      have := above (nextV m) (nextV_ok hm) this
+      exact nm (by rw [vc_swap, this]; rfl)
+    · intro il
+      exact above m hm (canon_lo_mem z zc zk m hl il)
+
+/-- Canonical pieces with a version between them are strictly ordered. -/
+theorem slower_of_gap (p q : CM) (hp : CanonP p) (hq : CanonP q) (g : VS) (hg : VOK g)
+    (below : ∀ v, VOK v → allowsC p v = true → vc v g = .lt)
+    (above : ∀ w, VOK w → allowsC q w = true → vc g w = .lt) : slowerC p q = true := by
+  cases p with
+  | ver a =>
+    have ag := below a hp (by simp [allowsC, vc_refl])
+    cases q with
+    | ver b =>
+      have gb := above b hq (by simp [allowsC, vc_refl])
+      simp [slowerC, vc_lt_trans' ag gb]
+    | range z =>
+      obtain ⟨m, hm, gm, -⟩ := canon_lo_ge z hq.1 hq.2 g hg (fun w hw h => above w hw h)
+      simp [slowerC, hm, vc_lt_le ag gm]
+    | _ => exact hq.elim
+  | range y =>
+    obtain ⟨h, hh, hgle, hlt⟩ := canon_hi_le y hp.1 hp.2 g hg (fun v hv a => below v hv a)
+    cases q with
+    | ver b =>
+      have gb := above b hq (by simp [allowsC, vc_refl])
+      simp [slowerC, hh, vc_le_lt hgle gb]
+    | range z =>
+      obtain ⟨m, hm, gm, mlt⟩ := canon_lo_ge z hq.1 hq.2 g hg (fun w hw a => above w hw a)
+      simp only [slowerC, slower, hh, hm]
+      cases e : vc h m
+      · rfl
+      · have hg' : vc h g = .eq := by
+          cases e2 : vc h g
+          · exact absurd (vc_lt_le e2 gm) (by rw [e]; simp)
+          · rfl
+          · exact absurd e2 hgle
+        cases ih : y.ih
+        · rfl
+        · have := hlt ih; rw [hg'] at this; cases this
+      · exact absurd (vc_le_trans hgle gm) (by rw [e]; simp)
+    | _ => exact hq.elim
+  | _ => exact hp.elim
+
+/-- What `normalize/1` returns for a constraint it accepts is a canonical piece, or empty. -/
+theorem normC_canon (c : CM) (hc : AccOK c) : normC c = .empty ∨ CanonP (normC c) := by
+  cases c with
+  | ver x => exact .inr hc
+  | empty => exact hc.elim
+  | range r =>
+    cases e : normR r with
+    | range y => exact .inr (by simp only [normC, e]; exact canon_normR r hc y e)
+    | empty => exact .inl (by simp [normC, e])
+    | ver x => exact .inr (by simp only [normC, e, CanonP]; exact normR_ver_ok r hc x e)
+    | any => exact absurd e (normR_ne_any r)
+  | any =>
+    cases e : normR RM.unbounded with
+    | range y => exact .inr (by simp only [normC, e]; exact canon_normR _ unbounded_ok y e)
+    | empty => exact .inl (by simp [normC, e])
+    | ver x => exact .inr (by simp only [normC, e, CanonP]; exact normR_ver_ok _ unbounded_ok x e)
+    | any => exact absurd e (normR_ne_any _)
+
+theorem canonP_valid (c : CM) (h : CanonP c) : validC c = true := by
+  cases c with
+  | range y =>
+    obtain ⟨v, -, -, -, -, av, -⟩ := two_of_canon y h.1 h.2
+    exact valid_of_allows y v av
+  | _ => rfl
+
+theorem canonP_shape {c : CM} (h : CanonP c) : (∃ x, c = .ver x) ∨ (∃ r, c = .range r) := by
+  cases c with
+  | ver x => exact .inl ⟨x, rfl⟩
+  | range r => exact .inr ⟨r, rfl⟩
+  | _ => exact h.elim
+
+theorem below_low {lo : Option VS} {il : Bool} {v g : VS} (hv : lowOK lo il v = false) (hg : lowOK lo il g = true) :
+    vc v g = .lt := by
+  cases lo with
+  | none => simp [lowOK] at hv
+  | some m =>
+    simp only [lowOK] at hv hg
+    have mg : vc m g ≠ .gt := by revert hg; cases vc m g <;> simp
+    cases e1 : vc m v
+    · simp [e1] at hv
+    · simp only [e1] at hv
+      have vm : vc v m = .eq := by rw [vc_swap, e1]; rfl
+      rw [vc_eq_left vm]
+      revert hg; rw [hv]; cases vc m g <;> simp
+    · have vm : vc v m = .lt := by rw [vc_swap, e1]; rfl
+      exact vc_lt_le vm mg
+
+theorem above_high {hi : Option VS} {ih : Bool} {g w : VS} (hg : highOK hi ih g = true) (hw : highOK hi ih w = false) :
+    vc g w = .lt := by
+  cases hi with
+  | none => simp [highOK] at hw
+  | some h =>
+    simp only [highOK] at hg hw
+    have gh : vc g h ≠ .gt := by revert hg; cases vc g h <;> simp
+    cases e1 : vc w h
+    · simp [e1] at hw
+    · simp only [e1] at hw
+      rw [vc_eq_right e1]
+      revert hg; rw [hw]; cases vc g h <;> simp
+    · have hw' : vc h w = .lt := by rw [vc_swap, e1]; rfl
+      exact vc_le_lt gh hw'
+
+theorem fromLs_mem {cs : List CM} {p : CM} (h : p ∈ fromLs cs) : ∃ c ∈ cs, p = normC c ∧ p.isEmpty = false := by
+  simp only [fromLs, List.mem_filter, List.mem_map, Bool.not_eq_true'] at h
+  obtain ⟨⟨c, hc, rfl⟩, e⟩ := h
+  exact ⟨c, hc, rfl, e⟩
+
+theorem fromLs_canon (cs : List CM) (h : ∀ c ∈ cs, AccOK c) : ∀ p ∈ fromLs cs, CanonP p := by
+  intro p hp
+  obtain ⟨c, hc, rfl, e⟩ := fromLs_mem hp
+  rcases normC_canon c (h c hc) with h' | h'
+  · rw [h'] at e; cases e
+  · exact h'
+
+theorem diff_valid (l r : RM) (lv : validR l = true) (lk : l.ok) (rc : CanonR r) (rk : r.ok) (d : DM)
+    (h : diffR l r = some d) : «valid_parts?/1» d.term = .ok Term.true := by
   unfold diffR at h
   by_cases an : anyR l r = true
   · obtain ⟨b, hb⟩ := before_some l r
     obtain ⟨a, ha⟩ := after_some l r
     simp only [an, ite_true, hb, ha, Option.some.injEq] at h
     subst h
-    cases b with
-    | none =>
-      cases a with
-      | none => rw [joinD, valid_parts_one, valid_part_code]; rfl
-      | some a => rw [joinD, valid_parts_one, valid_part_code, (after_valid l r a ha).1]; rfl
-    | some b =>
-      cases a with
-      | none => rw [joinD, valid_parts_one, valid_part_code, (before_valid l r b hb).1]; rfl
-      | some a =>
-        obtain ⟨bv, y, ly, bs⟩ := before_valid l r b hb
-        obtain ⟨av, z, hz, as⟩ := after_valid l r a ha
-        have o := parts_ordered r rv b a y z ly hz
-          (by rcases bs with h | ⟨lo, il, e⟩; exact .inl h; exact .inr ⟨lo, il, e⟩)
-          (by rcases as with h | ⟨hi, ih, e⟩; exact .inl h; exact .inr ⟨hi, ih, e⟩)
-        rw [joinD, valid_parts_two, valid_part_code, valid_part_code,
-          slowerC_code b a (part_ver_or_range bs) (part_ver_or_range' as), bv, av, o]
-        rfl
+    have ok := parts_ok l r lk rk b a hb ha
+    have canon := fromLs_canon _ ok
+    obtain ⟨g, -, hg, -, -, ag, -⟩ := two_of_canon r rc rk
+    simp only [allowsR, Bool.and_eq_true] at ag
+    unfold joinD
+    generalize e : fromLs (partsL b a) = ps at canon
+    match ps, e with
+    | [], _ => rw [dmOf, valid_parts_one, valid_part_code]; rfl
+    | [p], _ =>
+      rw [dmOf, valid_parts_one, valid_part_code, canonP_valid p (canon p (by simp))]; rfl
+    | [p, q], e =>
+      have cp := canon p (by simp)
+      have cq := canon q (by simp)
+      -- `p` comes from the part below `r` and `q` from the part above it
+      have len := fromLs_length (partsL b a)
+      rw [e] at len
+      cases b with
+      | none => cases a <;> simp [partsL] at len
+      | some b' =>
+        cases a with
+        | none => simp [partsL] at len
+        | some a' =>
+          have bk := ok b' (by simp [partsL])
+          have ak := ok a' (by simp [partsL])
+          simp only [partsL, fromLs] at e
+          cases eb : (normC b').isEmpty <;> cases ea : (normC a').isEmpty <;> simp [eb, ea] at e
+          obtain ⟨rfl, rfl⟩ := e
+          have below : ∀ v, VOK v → allowsC (normC b') v = true → vc v g = .lt := by
+            intro v hv av
+            rw [allows_normC b' bk v hv] at av
+            have := before_allows l r v (some b') hb
+            simp only [optC, av] at this
+            have := (Bool.and_eq_true _ _).mp this.symm
+            exact below_low (by simpa using this.2) ag.1
+          have above : ∀ w, VOK w → allowsC (normC a') w = true → vc g w = .lt := by
+            intro w hw aw
+            rw [allows_normC a' ak w hw] at aw
+            have := after_allows l r w (some a') ha
+            simp only [optC, aw] at this
+            have := (Bool.and_eq_true _ _).mp this.symm
+            exact above_high ag.2 (by simpa using this.2)
+          have sl := slower_of_gap _ _ cp cq g hg below above
+          rw [dmOf, valid_parts_two, valid_part_code, valid_part_code, canonP_valid _ cp, canonP_valid _ cq,
+            slowerC_code _ _ (canonP_shape cp) (canonP_shape cq), sl]
+          rfl
+    | _ :: _ :: _ :: _, e =>
+      have := fromLs_length (partsL b a)
+      rw [e] at this
+      cases b <;> cases a <;> simp [partsL] at this
   · simp only [an, Bool.false_eq_true, ite_false, Option.some.injEq] at h
     subst h
     rw [valid_parts_one, valid_part_code]
@@ -590,18 +809,21 @@ theorem diff_valid (l r : RM) (lv : validR l = true) (rv : validR r = true) (d :
     rfl
 
 theorem difference_range_valid (left right : Term)
-    (requires : «difference_range_valid:requires/2» left right = .ok Term.true) :
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «difference_range_valid:requires/2» Erlang.program.fun_table depth left right = .ok Term.true) :
     ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
       Lynx.apply «difference_range_valid:ensures/2» Erlang.program.fun_table depth left right = .ok Term.true := by
-  simp only [«difference_range_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨hl, hr⟩ := requires
-  obtain ⟨l, hl, lv⟩ := range_rm hl
-  obtain ⟨r, hr, rv⟩ := range_rm hr
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «difference_range_valid:requires/2», Term.«true», Except.andAlso_eq_true] at requires
+  obtain ⟨⟨hl, hr⟩, cr⟩ := requires
+  obtain ⟨l, hl, lv, lk, -⟩ := range_rm hl
+  obtain ⟨r, hr, -, rk, -, rc⟩ := range_canon hr cr
   obtain ⟨d, hd⟩ := diff_some l r
-  refine from_depth_one fun n => ?_
+  refine ⟨2, fun depth hd2 => ?_⟩
+  obtain ⟨n, rfl⟩ : ∃ n, depth = n + 2 := ⟨depth - 2, by omega⟩
   simp only [Lynx.apply_eq, «difference_range_valid:ensures/2», hl, hr, bind, Except.bind,
-    diff_code _ _ (ofTable_inner _ n) l r d hd]
-  exact diff_valid l r lv rv d hd
+    diff_code n l r lk rk d hd]
+  exact diff_valid l r lv lk rc rk d hd
 
 /-! ### A range and a version -/
 
@@ -639,52 +861,60 @@ theorem bound_eq_code (o : Option VS) (x : VS) :
     simp only [bterm, VS.term, version_eq, oeqB, vc, VS.key]
     cases tcmp (key a' b' c' p') (key a b c p) <;> simp
 
+/-- The model of `difference/2` on a range and a version. -/
+def diffV (l : RM) (x : VS) : DM :=
+  if allowsR l x then
+    if bothR l x then .one .empty
+    else if oeqB l.lo (some x) then .one (normR { l with il := false })
+    else if oeqB l.hi (some x) then .one (normR { l with ih := false })
+    else dmOf (fromLs [.range { l with hi := some x, ih := false }, .range { l with lo := some x, il := false }])
+  else .one (.range l)
+
 set_option maxHeartbeats 1000000 in
 open Elixir.HexSolver in
-theorem diff_version_code (D D' : Dispatcher) (hD : D.inner = some D') (l : RM) (x : VS) :
-    Constraint.«difference/2» D l.term x.term =
-      if allowsR l x then
-        if bothR l x then .ok CM.empty.term
-        else if oeqB l.lo (some x) then .ok l.minOff
-        else if oeqB l.hi (some x) then .ok l.maxOff
-        else .ok (unionT (l.below x) (l.above x))
-      else .ok l.term := by
+theorem diff_version_code' (D D' : Dispatcher) (hD : D.inner = some D') (n : Nat) (hn : D' = DT (n + 1)) (l : RM)
+    (x : VS) (lk : l.ok) (xk : VOK x) :
+    Constraint.«difference/2» D l.term x.term = .ok (diffV l x).term := by
   obtain ⟨_, _, _, inner, _, _⟩ := D
   simp only at hD
-  subst hD
-  obtain ⟨lo, hi, il, ih⟩ := l
-  have e1 := bound_eq_code lo x
-  have e2 := bound_eq_code hi x
-  obtain ⟨a, b, c, p⟩ := x
+  subst hD hn
+  have e1 := bound_eq_code l.lo x
+  have e2 := bound_eq_code l.hi x
+  have n1 := normalize_code (DT (n + 1)) { l with il := false } lk.1 lk.2
+  have n2 := normalize_code (DT (n + 1)) { l with ih := false } lk.1 lk.2
+  have fl := from_list_code n [.range { l with hi := some x, ih := false }, .range { l with lo := some x, il := false }]
+    (by
+      intro c hc
+      simp at hc
+      rcases hc with rfl | rfl
+      · exact ⟨lk.1, xk⟩
+      · exact ⟨xk, lk.2⟩)
+  have u1 := rm_update_hi l (some x)
+  have u2 := rm_update_ih { l with hi := some x } false
+  have u3 := rm_update_lo l (some x)
+  have u4 := rm_update_il { l with lo := some x } false
+  have u5 := rm_update_il l false
+  have u6 := rm_update_ih l false
+  try simp only [List.map_cons, List.map_nil, CM.term] at fl
+  try simp only [bterm] at u1 u3
   simp only [Constraint.«difference/2»]
   hs_maps
-  split
-  · rename_i heq; simp at heq
+  repeat (first | (split; (· rename_i heq; simp at heq; done)))
   simp only [allows_code]
-  cases allowsR ⟨lo, hi, il, ih⟩ (a, b, c, p) <;> simp only [boolT, Bool.false_eq_true, ite_true, ite_false]
+  unfold diffV
+  cases allowsR l x <;> simp only [boolT, Bool.false_eq_true, ite_true, ite_false]
   all_goals (try rfl)
-  simp only [VS.term] at e1 e2
   simp only [e1, e2, bothR, andAlso_ok_boolT]
-  by_cases h1 : oeqB lo (some (a, b, c, p)) = true <;> by_cases h2 : oeqB hi (some (a, b, c, p)) = true <;>
+  by_cases h1 : oeqB l.lo (some x) = true <;> by_cases h2 : oeqB l.hi (some x) = true <;>
     (try simp only [Bool.not_eq_true] at h1) <;> (try simp only [Bool.not_eq_true] at h2) <;>
-    simp [h1, h2, Term.«true», Erlang.erlang.«is_map/1», Erlang.maps.«update/3», Term.mapPut]
+    simp [h1, h2, Term.«true», u1, u2, u3, u4, u5, u6, n1, n2, fl,
+      dmOf_term _ (Nat.le_trans (fromLs_length _) (by simp : [CM.range { l with hi := some x, ih := false },
+        CM.range { l with lo := some x, il := false }].length ≤ 2))]
 
 open Elixir.HexSolver in
-theorem allows_minOff (D : Dispatcher) (r : RM) (v : VS) :
-    Constraint.«allows?/2» D r.minOff v.term = .ok (boolT (allowsR { r with il := false } v)) := by
-  rw [← allows_code]
-
-open Elixir.HexSolver in
-theorem allows_maxOff (D : Dispatcher) (r : RM) (v : VS) :
-    Constraint.«allows?/2» D r.maxOff v.term = .ok (boolT (allowsR { r with ih := false } v)) := by
-  rw [← allows_code]
-
-open Elixir.HexSolver in
-theorem allows_split (n : Nat) (r : RM) (x v : VS) :
-    Constraint.«allows?/2» (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) (unionT (r.below x) (r.above x))
-        v.term =
-      .ok (boolT (allowsR { r with hi := some x, ih := false } v || allowsR { r with lo := some x, il := false } v)) :=
-  allows_union_code n (.range { r with hi := some x, ih := false }) (.range { r with lo := some x, il := false }) v
+theorem diff_version_code (n : Nat) (l : RM) (x : VS) (lk : l.ok) (xk : VOK x) :
+    Constraint.«difference/2» (DT (n + 2)) l.term x.term = .ok (diffV l x).term :=
+  diff_version_code' (DT (n + 2)) (DT (n + 1)) rfl n rfl l x lk xk
 
 theorem minus_min (l : RM) (w x v : VS) (lo : l.lo = some w) (e : vc w x = .eq) (h : allowsR l x = true) :
     allowsR { l with il := false } v = (allowsR l v && !(vc v x == .eq)) := by
@@ -732,39 +962,41 @@ theorem minus_both (l : RM) (x v : VS) (s : bothR l x = true) (h : allowsR l x =
   revert s h
   cases il <;> cases ih <;> simp only [allowsR, lowOK, highOK] <;> hs_rank <;> intro s h <;> hs_omega
 
-theorem diff_version_model (n : Nat) (l : RM) (x v : VS) :
-    ∃ t, Elixir.HexSolver.Constraint.«difference/2» (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) l.term
-        x.term = .ok t ∧
-      Elixir.HexSolver.Constraint.«allows?/2» (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) t v.term =
-        .ok (boolT (allowsR l v && !(vc v x == .eq))) := by
-  rw [diff_version_code _ _ (ofTable_inner _ n)]
+theorem diff_version_model (l : RM) (x v : VS) (lk : l.ok) (xk : VOK x) (hv : VOK v) :
+    allowsD (diffV l x) v = (allowsR l v && !(vc v x == .eq)) := by
+  unfold diffV
   by_cases a : allowsR l x = true
   · simp only [a, ite_true]
     by_cases s : bothR l x = true
     · simp only [s, ite_true]
-      refine ⟨_, rfl, ?_⟩
-      rw [constraint_allows_code, minus_both l x v s a]
-      rfl
+      rw [minus_both l x v s a]; rfl
     simp only [s, Bool.false_eq_true, ite_false]
     by_cases m : oeqB l.lo (some x) = true
-    · obtain ⟨lo, hi, il, ih⟩ := l
+    · simp only [m, ite_true, allowsD]
+      rw [allows_normR { l with il := false } lk.1 lk.2 v hv]
+      obtain ⟨lo, hi, il, ih, alt⟩ := l
       cases lo with
       | none => simp [oeqB] at m
-      | some w =>
-        refine ⟨_, by simp only [m, ite_true] <;> rfl, ?_⟩
-        rw [allows_minOff, minus_min _ w x v rfl (by simpa [oeqB] using m) a]
+      | some w => exact minus_min _ w x v rfl (by simpa [oeqB] using m) a
     · by_cases n : oeqB l.hi (some x) = true
-      · obtain ⟨lo, hi, il, ih⟩ := l
+      · simp only [m, n, Bool.false_eq_true, ite_true, ite_false, allowsD]
+        rw [allows_normR { l with ih := false } lk.1 lk.2 v hv]
+        obtain ⟨lo, hi, il, ih, alt⟩ := l
         cases hi with
         | none => simp [oeqB] at n
-        | some w =>
-          refine ⟨_, by simp only [m, n, Bool.false_eq_true, ite_true, ite_false] <;> rfl, ?_⟩
-          rw [allows_maxOff, minus_max _ w x v rfl (by simpa [oeqB] using n) a]
-      · refine ⟨_, by simp only [m, n, Bool.false_eq_true, ite_false] <;> rfl, ?_⟩
-        rw [allows_split, minus_split l x v a]
-  · simp only [a, Bool.false_eq_true, ite_false]
-    refine ⟨_, rfl, ?_⟩
-    rw [allows_code, ← minus_out l x v (by simpa using a)]
+        | some w => exact minus_max _ w x v rfl (by simpa [oeqB] using n) a
+      · simp only [m, n, Bool.false_eq_true, ite_false]
+        rw [allowsD_dmOf _ (Nat.le_trans (fromLs_length _) (by simp)),
+          anyC_fromLs _ (by
+            intro c hc
+            simp at hc
+            rcases hc with rfl | rfl
+            · exact ⟨lk.1, xk⟩
+            · exact ⟨xk, lk.2⟩) v hv]
+        rw [← minus_split l x v a]
+        simp [anyC, allowsC]
+  · simp only [a, Bool.false_eq_true, ite_false, allowsD, allowsC]
+    exact minus_out l x v (by simpa using a)
 
 theorem ne_ordAtom_eq (o : Ordering) :
     Erlang.erlang.«/=/2» (ordAtom o) (.atom "eq") = .ok (boolT !(o == .eq)) := by
@@ -777,12 +1009,15 @@ theorem difference_version_allows (left right version : Term)
       Lynx.apply «difference_version_allows:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
   simp only [«difference_version_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
   obtain ⟨⟨hl, hx⟩, hv⟩ := requires
-  obtain ⟨l, hl, -⟩ := range_rm hl
-  obtain ⟨x, hx⟩ := version_vs hx
-  obtain ⟨w, hw⟩ := version_vs hv
-  refine from_depth_one fun n => ?_
-  obtain ⟨t, ht, tm⟩ := diff_version_model n l x w
-  simp only [Lynx.apply_eq, «difference_version_allows:ensures/3», hl, hx, hw, bind, Except.bind, ht, tm, allows_code,
+  obtain ⟨l, hl, -, lk, -⟩ := range_rm hl
+  obtain ⟨x, hx, xk⟩ := version_vs hx
+  obtain ⟨w, hw, wk⟩ := version_vs hv
+  refine ⟨2, fun depth hd2 => ?_⟩
+  obtain ⟨n, rfl⟩ : ∃ n, depth = n + 2 := ⟨depth - 2, by omega⟩
+  have tm := allows_diff_code (n + 1) (diffV l x) w
+  rw [diff_version_model l x w lk xk wk] at tm
+  simp only [Lynx.apply_eq, «difference_version_allows:ensures/3», hl, hx, hw, bind, Except.bind,
+    diff_version_code n l x lk xk, tm, allows_code,
     elixir_compare, ne_ordAtom_eq, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
   rfl
 

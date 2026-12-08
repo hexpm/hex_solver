@@ -3,6 +3,7 @@ module
 public import Lynx
 public import HexSolverLaws.Embed
 public import HexSolverLaws.Versions
+public import HexSolverLaws.Next
 public import Elixir.HexSolver.ConstraintLawsTest
 public import Elixir.HexSolver.Constraints.Range
 public import Elixir.HexSolver.Constraint
@@ -41,13 +42,6 @@ theorem version_spec {v : Term} (h : «version?/1» v = .ok Term.true) :
     exact ⟨_, _, _, p, rfl⟩
   · simp at h
 
-theorem bound_spec {v : Term} (h : «bound?/1» v = .ok Term.true) :
-    v = .atom "nil" ∨ ∃ a b c p, v = .tuple #[.integer a, .integer b, .integer c, p] := by
-  rw [«bound?/1».eq_def] at h
-  split at h
-  · exact .inl rfl
-  · exact .inr (version_spec h)
-
 theorem bool_spec {v : Term} (h : Erlang.erlang.«is_boolean/1» v = .ok Term.true) :
     v = .atom "true" ∨ v = .atom "false" := by
   unfold Erlang.erlang.«is_boolean/1» at h
@@ -68,45 +62,6 @@ theorem range_spec {r : Term} (h : «range?/1» r = .ok Term.true) :
     exact ⟨mn, mx, im, iM, rfl, hn, hx, bool_spec hi, bool_spec hI, hv⟩
   · simp at h
 
-abbrev VS := Int × Int × Int × Term
-
-@[reducible] def VS.term (v : VS) : Term := ver v.1 v.2.1 v.2.2.1 v.2.2.2
-
-def VS.key (v : VS) : Term := HexSolverLaws.key v.1 v.2.1 v.2.2.1 v.2.2.2
-
-def vc (a b : VS) : Ordering := tcmp a.key b.key
-
-@[reducible] def bterm : Option VS → Term
-  | none => .atom "nil"
-  | some v => v.term
-
-structure RM where
-  lo : Option VS
-  hi : Option VS
-  il : Bool
-  ih : Bool
-
-@[reducible] def RM.term (r : RM) : Term :=
-  .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Range"), (.atom "min", bterm r.lo),
-    (.atom "max", bterm r.hi), (.atom "include_min", boolT r.il), (.atom "include_max", boolT r.ih)]
-
-def lowOK (lo : Option VS) (il : Bool) (v : VS) : Bool :=
-  match lo with
-  | none => true
-  | some l => match vc l v with
-    | .lt => true
-    | .eq => il
-    | .gt => false
-
-def highOK (hi : Option VS) (ih : Bool) (v : VS) : Bool :=
-  match hi with
-  | none => true
-  | some h => match vc v h with
-    | .lt => true
-    | .eq => ih
-    | .gt => false
-
-def allowsR (r : RM) (v : VS) : Bool := lowOK r.lo r.il v && highOK r.hi r.ih v
 
 /-- A dispatcher of a program's table one level down from depth `n + 1`. -/
 theorem ofTable_inner (table : Term.FunTable) (n : Nat) :
@@ -228,32 +183,11 @@ theorem ahigher_code (l r : RM) : Range.«allows_higher?/2» l.term r.term = .ok
   cases hi <;> cases hi' <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> hs_bool <;>
     (try simp only [ahigher, vc, VS.key]) <;> hs_ord
 
-inductive CM where
-  | empty
-  | ver (v : VS)
-  | range (r : RM)
-  | any
-
-@[reducible] def CM.term : CM → Term
-  | .empty => .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Empty")]
-  | .ver v => v.term
-  | .range r => r.term
-  | .any => .map [(.atom "max", .atom "nil"), (.atom "min", .atom "nil"),
-      (.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Range"),
-      (.atom "include_max", .atom "false"), (.atom "include_min", .atom "false")]
-
+/-- The model of `intersect/2` on two ranges. -/
 def intersectR (l r : RM) : Option CM :=
   if slower l r || slower r l then some .empty else
-  let mn := if alower l r then r.lo else l.lo
-  let imn := if alower l r then r.il else l.il
-  let mx := if ahigher l r then r.hi else l.hi
-  let imx := if ahigher l r then r.ih else l.ih
-  match mn, mx with
-  | none, none => some .any
-  | some a, some b =>
-    if vc a b == .eq then (if imn && imx then some (.ver a) else none)
-    else some (.range ⟨mn, mx, imn, imx⟩)
-  | _, _ => some (.range ⟨mn, mx, imn, imx⟩)
+  some (normR ⟨if alower l r then r.lo else l.lo, if ahigher l r then r.hi else l.hi,
+    if alower l r then r.il else l.il, if ahigher l r then r.ih else l.ih, false⟩)
 
 meta section
 
@@ -270,34 +204,31 @@ elab "hs_genb" : tactic => withMainContext do
 
 end
 
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 4000000 in
 open Elixir.HexSolver Elixir.HexSolver.Constraints in
-theorem intersect_code (D D' : Dispatcher) (hD : D.inner = some D') (l r : RM) (c : CM)
+theorem intersect_code (D D' : Dispatcher) (hD : D.inner = some D') (l r : RM) (c : CM) (hl : l.ok) (hr : r.ok)
     (h : intersectR l r = some c) : Constraint.«intersect/2» D l.term r.term = .ok c.term := by
   obtain ⟨_, _, _, inner, _, _⟩ := D
   simp only at hD
   subst hD
   simp only [Constraint.«intersect/2»]
   simp only [slower_code, alower_code, ahigher_code]
-  obtain ⟨lo, hi, il, ih⟩ := l
-  obtain ⟨lo', hi', il', ih'⟩ := r
-  hs_maps
-  hs_bool
-  split
-  · rename_i heq; simp at heq
-  split
-  · rename_i heq; simp at heq
   simp only [intersectR] at h
-  repeat' hs_genb
-  all_goals (cases lo <;> cases hi <;> cases lo' <;> cases hi' <;> simp at h ⊢ <;> hs_vers <;> hs_bool)
-  all_goals hs_ord
-
-def allowsC (c : CM) (v : VS) : Bool :=
-  match c with
-  | .empty => false
-  | .ver w => vc w v == .eq
-  | .range r => allowsR r v
-  | .any => true
+  cases h1 : slower l r <;> cases h2 : slower r l <;> cases hal : alower l r <;> cases hah : ahigher l r <;>
+    simp only [h1, h2, hal, hah, Bool.or_true, Bool.or_false, ite_true, ite_false, Bool.false_eq_true,
+      Option.some.injEq] at h <;> subst h
+  all_goals
+    obtain ⟨lo, hi, il, ih, a1⟩ := l
+    obtain ⟨lo', hi', il', ih', a2⟩ := r
+    obtain ⟨hl1, hl2⟩ := hl
+    obtain ⟨hr1, hr2⟩ := hr
+    hs_maps
+    hs_bool
+    iterate 4 (split; · rename_i heq; simp at heq)
+  all_goals
+    first
+      | rfl
+      | exact normalize_code _ ⟨_, _, _, _, false⟩ (by assumption) (by assumption)
 
 def okeys : Option VS → List Term
   | none => []
@@ -392,35 +323,7 @@ theorem single (a b v : VS) (e : vc a b = .eq) :
   intro e
   hs_omega
 
-theorem vc_eq_symm {a b : VS} (e : vc a b = .eq) : vc b a = .eq := by
-  unfold vc at *; rw [tcmp_swap, e]; rfl
-
-theorem valid_point (r : RM) (a b : VS) (ha : r.lo = some a) (hb : r.hi = some b) (e : vc a b = .eq)
-    (rv : validR r = true) : (r.il && r.ih) = true := by
-  obtain ⟨lo, hi, il, ih⟩ := r
-  simp only at ha hb; subst ha hb
-  simpa [validR, e] using rv
-
-theorem slower_point (l r : RM) (a b : VS) (ha : r.lo = some a) (hb : l.hi = some b) (e : vc a b = .eq)
-    (s : slower l r = false) : (r.il && l.ih) = true := by
-  obtain ⟨lo, hi, il, ih⟩ := l
-  obtain ⟨lo', hi', il', ih'⟩ := r
-  simp only at ha hb; subst ha hb
-  simp only [slower, vc_eq_symm e] at s
-  cases il' <;> cases ih <;> simp_all
-
-theorem point_flags (l r : RM) (s1 : slower l r = false) (s2 : slower r l = false)
-    (lv : validR l = true) (rv : validR r = true) (a b : VS)
-    (ha : (if alower l r then r.lo else l.lo) = some a) (hb : (if ahigher l r then r.hi else l.hi) = some b)
-    (e : vc a b = .eq) :
-    ((if alower l r then r.il else l.il) && (if ahigher l r then r.ih else l.ih)) = true := by
-  split at ha <;> split at hb <;> rename_i al ah <;> simp only [al, ah, ite_true, ite_false, Bool.false_eq_true]
-  · exact valid_point r a b ha hb e rv
-  · exact slower_point l r a b ha hb e s1
-  · exact slower_point r l a b ha hb e s2
-  · exact valid_point l a b ha hb e lv
-
-theorem intersect_model (l r : RM) (v : VS) (lv : validR l = true) (rv : validR r = true) :
+theorem intersect_model (l r : RM) (v : VS) (hv : VOK v) (hl : l.ok) (hr : r.ok) :
     ∃ c, intersectR l r = some c ∧ allowsC c v = (allowsR l v && allowsR r v) := by
   unfold intersectR
   by_cases hs : (slower l r || slower r l) = true
@@ -436,36 +339,13 @@ theorem intersect_model (l r : RM) (v : VS) (lv : validR l = true) (rv : validR 
     cases lowOK l.lo l.il v <;> cases highOK l.hi l.ih v <;> cases lowOK r.lo r.il v <;>
       cases highOK r.hi r.ih v <;> simp
   · simp only [hs, Bool.false_eq_true, ite_false]
-    have s1 : slower l r = false := by cases h : slower l r <;> simp_all
-    have s2 : slower r l = false := by cases h : slower r l <;> simp_all
-    have m : (allowsR l v && allowsR r v) =
-        (lowOK (if alower l r then r.lo else l.lo) (if alower l r then r.il else l.il) v &&
-          highOK (if ahigher l r then r.hi else l.hi) (if ahigher l r then r.ih else l.ih) v) := by
-      rw [low_merge, high_merge]
-      simp only [allowsR]
-      cases lowOK l.lo l.il v <;> cases highOK l.hi l.ih v <;> cases lowOK r.lo r.il v <;>
-        cases highOK r.hi r.ih v <;> rfl
-    have pf := point_flags l r s1 s2 lv rv
-    rw [m]
-    generalize (if alower l r then r.lo else l.lo) = mn at *
-    generalize (if alower l r then r.il else l.il) = imn at *
-    generalize (if ahigher l r then r.hi else l.hi) = mx at *
-    generalize (if ahigher l r then r.ih else l.ih) = imx at *
-    cases mn <;> cases mx
-    · exact ⟨.any, rfl, by simp [allowsC, lowOK, highOK]⟩
-    · exact ⟨_, rfl, rfl⟩
-    · exact ⟨_, rfl, rfl⟩
-    · rename_i a b
-      simp only
-      by_cases e : vc a b = .eq
-      · have flags := pf a b rfl rfl e
-        simp only [e, beq_self_eq_true, ite_true, flags]
-        refine ⟨.ver a, rfl, ?_⟩
-        simp only [Bool.and_eq_true] at flags
-        rw [flags.1, flags.2, single a b v e]
-        rfl
-      · simp only [e, beq_iff_eq, ite_false]
-        exact ⟨_, rfl, rfl⟩
+    refine ⟨_, rfl, ?_⟩
+    rw [allows_normR _ (by dsimp only; split <;> first | exact hr.1 | exact hl.1)
+      (by dsimp only; split <;> first | exact hr.2 | exact hl.2) v hv]
+    simp only [allowsR]
+    rw [low_merge, high_merge]
+    cases lowOK l.lo l.il v <;> cases highOK l.hi l.ih v <;> cases lowOK r.lo r.il v <;>
+      cases highOK r.hi r.ih v <;> rfl
 
 open Elixir.HexSolver Elixir.HexSolver.Constraints in
 theorem constraint_allows_code (D : Dispatcher) (c : CM) (v : VS) :
@@ -480,15 +360,31 @@ theorem constraint_allows_code (D : Dispatcher) (c : CM) (v : VS) :
   | range r => exact allows_code D r (a, b, cc, p)
   | any => simp [Constraint.«allows?/2», Range.«version_compare/2», allowsC, Term.getMapKeys]
 
-theorem version_vs {v : Term} (h : «version?/1» v = .ok Term.true) :
-    ∃ w : VS, «version/1» v = .ok w.term := by
-  obtain ⟨a, b, c, p, rfl⟩ := version_spec h
-  exact ⟨(a, b, c, p), rfl⟩
+theorem version_ok {v : Term} (h : «version?/1» v = .ok Term.true) :
+    ∃ w : VS, v = .tuple #[.integer w.1, .integer w.2.1, .integer w.2.2.1, w.2.2.2] ∧ VOK w := by
+  rw [«version?/1».eq_def] at h
+  split at h
+  · rename_i a b c p
+    simp only [Term.«true», Except.andAlso_eq_true] at h
+    obtain ⟨⟨⟨ha, hb⟩, hc⟩, hp⟩ := h
+    cases a <;> simp [«non_neg_integer?/1», Erlang.erlang.«is_integer/1»] at ha
+    cases b <;> simp [«non_neg_integer?/1», Erlang.erlang.«is_integer/1»] at hb
+    cases c <;> simp [«non_neg_integer?/1», Erlang.erlang.«is_integer/1»] at hc
+    exact ⟨(_, _, _, p), rfl, by simp only; omega, by simp only; omega, by simp only; omega, pre_ok hp⟩
+  · simp at h
 
-theorem bound_opt {b : Term} (h : «bound?/1» b = .ok Term.true) : ∃ o : Option VS, «bound/1» b = .ok (bterm o) := by
-  rcases bound_spec h with rfl | ⟨a, b, c, p, rfl⟩
-  · exact ⟨none, rfl⟩
-  · exact ⟨some (a, b, c, p), rfl⟩
+theorem version_vs {v : Term} (h : «version?/1» v = .ok Term.true) :
+    ∃ w : VS, «version/1» v = .ok w.term ∧ VOK w := by
+  obtain ⟨w, rfl, hw⟩ := version_ok h
+  exact ⟨w, rfl, hw⟩
+
+theorem bound_opt {b : Term} (h : «bound?/1» b = .ok Term.true) :
+    ∃ o : Option VS, «bound/1» b = .ok (bterm o) ∧ bok o ∧ (o = none → b = .atom "nil") := by
+  rw [«bound?/1».eq_def] at h
+  split at h
+  · exact ⟨none, rfl, trivial, fun _ => rfl⟩
+  · obtain ⟨w, rfl, hw⟩ := version_ok h
+    exact ⟨some w, rfl, hw, fun h => nomatch h⟩
 
 theorem bool_opt {t : Term} (h : t = .atom "true" ∨ t = .atom "false") : ∃ x : Bool, t = boolT x := by
   rcases h with rfl | rfl
@@ -496,21 +392,21 @@ theorem bool_opt {t : Term} (h : t = .atom "true" ∨ t = .atom "false") : ∃ x
   · exact ⟨false, rfl⟩
 
 theorem range_rm {r : Term} (h : «range?/1» r = .ok Term.true) :
-    ∃ l : RM, «range/1» r = .ok l.term ∧ validR l = true := by
+    ∃ l : RM, «range/1» r = .ok l.term ∧ validR l = true ∧ l.ok ∧ l.alt = false := by
   obtain ⟨mn, mx, im, iM, rfl, hn, hx, hi, hI, hv⟩ := range_spec h
-  obtain ⟨lo, hlo⟩ := bound_opt hn
-  obtain ⟨hi', hhi⟩ := bound_opt hx
+  obtain ⟨lo, hlo, blo, -⟩ := bound_opt hn
+  obtain ⟨hi', hhi, bhi, -⟩ := bound_opt hx
   obtain ⟨il, rfl⟩ := bool_opt hi
   obtain ⟨ih, rfl⟩ := bool_opt hI
-  have built : «range/1» (.tuple #[mn, mx, boolT il, boolT ih]) = .ok (RM.term ⟨lo, hi', il, ih⟩) := by
+  have built : «range/1» (.tuple #[mn, mx, boolT il, boolT ih]) = .ok (RM.term ⟨lo, hi', il, ih, false⟩) := by
     simp only [«range/1», hlo, hhi]
     rfl
-  refine ⟨⟨lo, hi', il, ih⟩, built, ?_⟩
+  refine ⟨⟨lo, hi', il, ih, false⟩, built, ?_, ⟨blo, bhi⟩, rfl⟩
   rw [built] at hv
-  have := valid_code ⟨lo, hi', il, ih⟩
+  have := valid_code ⟨lo, hi', il, ih, false⟩
   simp only [bind, Except.bind] at hv
   rw [this] at hv
-  cases h : validR ⟨lo, hi', il, ih⟩ <;> simp_all
+  cases h : validR ⟨lo, hi', il, ih, false⟩ <;> simp_all
 
 theorem intersect_allows (left right version : Term)
     (requires : «intersect_allows:requires/3» left right version = .ok Term.true) :
@@ -519,13 +415,13 @@ theorem intersect_allows (left right version : Term)
         .ok Term.true := by
   simp only [«intersect_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
   obtain ⟨⟨hl, hr⟩, hv⟩ := requires
-  obtain ⟨l, hl, lv⟩ := range_rm hl
-  obtain ⟨r, hr, rv⟩ := range_rm hr
-  obtain ⟨w, hw⟩ := version_vs hv
-  obtain ⟨c, hc, ha⟩ := intersect_model l r w lv rv
+  obtain ⟨l, hl, -, lk, -⟩ := range_rm hl
+  obtain ⟨r, hr, -, rk, -⟩ := range_rm hr
+  obtain ⟨w, hw, wk⟩ := version_vs hv
+  obtain ⟨c, hc, ha⟩ := intersect_model l r w wk lk rk
   refine from_depth_one fun n => ?_
   simp only [Lynx.apply_eq, «intersect_allows:ensures/3», hl, hr, hw, bind, Except.bind,
-    intersect_code _ _ (ofTable_inner _ n) l r c hc, constraint_allows_code, allows_code, andAlso_ok_boolT,
+    intersect_code _ _ (ofTable_inner _ n) l r c lk rk hc, constraint_allows_code, allows_code, andAlso_ok_boolT,
     boolT_eq_boolT, ha, beq_self_eq_true]
   rfl
 

@@ -37,7 +37,7 @@ defmodule HexSolver.ConstraintLawsTest do
       """
 
     law allows_any_intersect(left, right),
-      requires: range?(left) and range?(right),
+      requires: range?(left) and range?(right) and canonical?(left) and canonical?(right),
       ensures:
         Constraint.allows_any?(range(left), range(right)) ==
           not match?(%Empty{}, Constraint.intersect(range(left), range(right))),
@@ -101,7 +101,7 @@ defmodule HexSolver.ConstraintLawsTest do
 
     law union_version_valid(left, right),
       requires:
-        range?(left) and version?(right) and
+        range?(left) and canonical?(left) and version?(right) and
           (Constraint.allows?(range(left), version(right)) or edge?(range(left), version(right))),
       ensures: Range.valid?(Constraint.union(range(left), version(right))),
       proof: ~LEAN"""
@@ -129,7 +129,7 @@ defmodule HexSolver.ConstraintLawsTest do
       """
 
     law difference_range_valid(left, right),
-      requires: range?(left) and range?(right),
+      requires: range?(left) and range?(right) and canonical?(right),
       ensures: valid_parts?(Constraint.difference(range(left), range(right))),
       proof: ~LEAN"""
       exact HexSolverLaws.difference_range_valid left right requires
@@ -278,10 +278,10 @@ defmodule HexSolver.ConstraintLawsTest do
       """
   end
 
-  # The constraints hex_solver builds: empty, a version, a valid canonical
-  # range, or a union of at least two versions and such ranges. No piece of a
-  # union allows any version, and each piece is strictly lower than the next
-  # and not adjacent to it.
+  # The constraints hex_solver builds: empty, a version, a range in the
+  # canonical form of Range.normalize/1, or a union of at least two versions
+  # and such ranges. No piece of a union allows any version, and each piece is
+  # strictly lower than the next and not adjacent to it.
   def constraint?(:empty), do: true
   def constraint?({:version, version}), do: version?(version)
   def constraint?({:range, range}), do: range?(range) and canonical?(range)
@@ -304,9 +304,9 @@ defmodule HexSolver.ConstraintLawsTest do
     do: Range.strictly_lower?(left, right) and not Constraint.adjacent?(left, right)
 
   # The structs of the constraints constraint?/1 accepts: empty, a version, a
-  # valid range whose missing bounds are exclusive, or a union of at least two
-  # versions and such ranges, none allowing any version, each strictly lower
-  # than the next and not adjacent to it.
+  # range in the canonical form of Range.normalize/1, or a union of at least
+  # two versions and such ranges, none allowing any version, each strictly
+  # lower than the next and not adjacent to it.
   def valid?(%Empty{}), do: true
   def valid?(%Version{}), do: true
   def valid?(%Range{} = range), do: valid_range?(range)
@@ -325,12 +325,7 @@ defmodule HexSolver.ConstraintLawsTest do
 
   defp valid_piece?(_), do: false
 
-  defp valid_range?(
-         %Range{min: min, max: max, include_min: include_min, include_max: include_max} = range
-       ),
-       do:
-         Range.valid?(range) and (min != nil or not include_min) and
-           (max != nil or not include_max)
+  defp valid_range?(range), do: Range.normalize(range) == range
 
   def constraint(:empty), do: %Empty{}
   def constraint({:version, version}), do: version(version)
@@ -395,9 +390,8 @@ defmodule HexSolver.ConstraintLawsTest do
 
   def range?(_), do: false
 
-  # A missing bound is never inclusive in the ranges hex_solver builds.
-  def canonical?({min, max, include_min, include_max}),
-    do: (min != nil or not include_min) and (max != nil or not include_max)
+  # The ranges hex_solver builds are in the canonical form of Range.normalize/1.
+  def canonical?(range), do: Range.normalize(range(range)) == range(range)
 
   defp bound?(nil), do: true
   defp bound?(version), do: version?(version)
