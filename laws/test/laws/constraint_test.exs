@@ -219,6 +219,22 @@ defmodule HexSolver.ConstraintLawsTest do
       exact HexSolverLaws.union_pieces_allows pieces version requires
       """
 
+    law union_list_allows(list, version),
+      requires: constraints?(list) and version?(version),
+      ensures:
+        Constraint.allows?(Constraint.union(constraints(list)), version(version)) ==
+          Enum.any?(constraints(list), &Constraint.allows?(&1, version(version))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_list_allows list version requires
+      """
+
+    law union_list_valid(list),
+      requires: constraints?(list),
+      ensures: valid?(Constraint.union(constraints(list))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_list_valid list requires
+      """
+
     law intersect_allows_any(left, right, version),
       requires: constraint?(left) and constraint?(right) and version?(version),
       ensures:

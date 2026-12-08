@@ -689,6 +689,83 @@ theorem union_pieces_allows (pieces version : Term)
     some_allows_code _ w ps pieces hps, boolT_eq_boolT, beq_self_eq_true]
   rfl
 
+/-- The lists `constraints?/1` accepts, built by `constraints/1`. -/
+theorem constraints_list_spec {D : Dispatcher} : ∀ {t : Term}, «constraints?/1» D t = .ok Term.true →
+    ∃ gs : List GM, «constraints/1» t = .ok (Term.list (gs.map GM.term)) ∧ ∀ g ∈ gs, ValidG g := by
+  intro t ht
+  induction t using «constraints?/1».induct with
+  | case1 => exact ⟨[], by simp [«constraints/1»], by simp⟩
+  | case2 value rest ih =>
+    rw [«constraints?/1».eq_def] at ht
+    simp only [Term.«true», Except.andAlso_eq_true] at ht
+    obtain ⟨hv, hr⟩ := ht
+    obtain ⟨g, hg, vg⟩ := constraint_spec hv
+    obtain ⟨gs, hgs, vgs⟩ := ih hr
+    refine ⟨g :: gs, ?_, ?_⟩
+    · rw [constraints_cons, hg]
+      simp only [bind, Except.bind]
+      rw [hgs]
+      rfl
+    · intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact vg
+      · exact vgs x hx
+  | case3 t n1 n2 =>
+    rw [«constraints?/1».eq_def] at ht
+    split at ht
+    · exact absurd rfl n1
+    · exact absurd rfl (n2 _ _)
+    · simp at ht
+
+/-- `Enum.any?/2` with the function value of `union_list_allows`, which calls `allows?/2`
+on each constraint two levels of call depth down. -/
+theorem any_list_allows (n : Nat) (gs : List GM) (v : Term) (w : VS) (hw : «version/1» v = .ok w.term) :
+    Elixir.Enum.«any?/2» (DT (n + 2)) (Term.list (gs.map GM.term))
+        (.function false "Elixir.HexSolver.ConstraintLawsTest" "-union_list_allows:ensures/2-fun-0-" 1 #[v]) =
+      .ok (boolT (gs.any (allowsG · w))) := by
+  simp only [Elixir.Enum.«any?/2», is_list_list, Except.guard_eq]
+  induction gs with
+  | nil => simp [Elixir.Enum.«predicate_list/3»]
+  | cons g gs ih =>
+    rw [Elixir.Enum.«predicate_list/3».eq_def]
+    have f : (DT (n + 2)).pure
+        (.function false "Elixir.HexSolver.ConstraintLawsTest" "-union_list_allows:ensures/2-fun-0-" 1 #[v])
+        #[g.term] = «-union_list_allows:ensures/2-fun-0-/2» (DT (n + 1)) v g.term := rfl
+    simp only [List.map_cons, f, «-union_list_allows:ensures/2-fun-0-/2», hw, bind, Except.bind, allowsG_code]
+    cases h : allowsG g w <;>
+      simp [h, Term.isMember, Erlang.erlang.«==/2», Erlang.erlang.«not/1»] at ih ⊢ <;>
+      exact ih
+
+theorem union_list_allows (list version : Term)
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «union_list_allows:requires/2» Erlang.program.fun_table depth list version = .ok Term.true) :
+    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «union_list_allows:ensures/2» Erlang.program.fun_table depth list version = .ok Term.true := by
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «union_list_allows:requires/2», Term.«true», Except.andAlso_eq_true] at requires
+  obtain ⟨hl, hv⟩ := requires
+  obtain ⟨gs, hgs, vgs⟩ := constraints_list_spec hl
+  obtain ⟨w, hw, wk⟩ := version_vs hv
+  refine ⟨3 * (gs.flatMap flatG).length + 15, fun depth hd => ?_⟩
+  obtain ⟨g, hg, ag⟩ := union1_spec gs vgs depth (by omega)
+  obtain ⟨m, rfl⟩ : ∃ m, depth = m + 2 := ⟨depth - 2, by omega⟩
+  simp only [Lynx.apply_eq, «union_list_allows:ensures/2», hgs, hg, hw, bind, Except.bind, pure, Except.pure, allowsG_code,
+    any_list_allows m gs version w hw, ag w wk, boolT_eq_boolT, beq_self_eq_true]
+  rfl
+
+theorem union_list_valid (list : Term)
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «union_list_valid:requires/1» Erlang.program.fun_table depth list = .ok Term.true) :
+    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «union_list_valid:ensures/1» Erlang.program.fun_table depth list = .ok Term.true := by
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «union_list_valid:requires/1»] at requires
+  obtain ⟨gs, hgs, vgs⟩ := constraints_list_spec requires
+  refine ⟨3 * (gs.flatMap flatG).length + 13, fun depth hd => ?_⟩
+  obtain ⟨g, hg, vg⟩ := union1_valid gs vgs depth hd
+  simp only [Lynx.apply_eq, «union_list_valid:ensures/1», hgs, hg, bind, Except.bind]
+  exact valid_ok _ g vg
+
 theorem intersect_allows_any (left right version : Term)
     (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
       Lynx.apply «intersect_allows_any:requires/3» Erlang.program.fun_table depth left right version =

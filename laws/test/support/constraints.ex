@@ -61,13 +61,18 @@ defmodule HexSolverLaws.Constraints do
   def constraint({:range, range}), do: range(range)
   def constraint({:union, pieces}), do: %Union{ranges: constraints(pieces)}
 
+  # Every element of the list is a constraint constraint?/1 accepts.
+  def constraints?([]), do: true
+  def constraints?([value | rest]), do: constraint?(value) and constraints?(rest)
+  def constraints?(_), do: false
+
   def some_allows?([], _version), do: false
 
   def some_allows?([piece | rest], version),
     do: Constraint.allows?(constraint(piece), version) or some_allows?(rest, version)
 
-  defp constraints([]), do: []
-  defp constraints([piece | rest]), do: [constraint(piece) | constraints(rest)]
+  def constraints([]), do: []
+  def constraints([value | rest]), do: [constraint(value) | constraints(rest)]
 
   # The smallest version a constraint allows, when it allows any: the
   # smallest version of its first piece.
