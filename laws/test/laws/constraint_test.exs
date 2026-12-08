@@ -366,6 +366,16 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.any_gap value requires
       """
+
+    law same_versions_equal(left, right),
+      requires: constraint?(left) and constraint?(right),
+      ensures:
+        not (Constraint.allows_all?(constraint(left), constraint(right)) and
+               Constraint.allows_all?(constraint(right), constraint(left))) or
+          constraint(left) == constraint(right),
+      proof: ~LEAN"""
+      exact HexSolverLaws.same_versions_equal left right requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a range in the
