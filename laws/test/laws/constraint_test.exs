@@ -269,6 +269,13 @@ defmodule HexSolver.ConstraintLawsTest do
       proof: ~LEAN"""
       exact HexSolverLaws.difference_valid left right requires
       """
+
+    law union_valid(left, right),
+      requires: constraint?(left) and constraint?(right),
+      ensures: valid?(Constraint.union(constraint(left), constraint(right))),
+      proof: ~LEAN"""
+      exact HexSolverLaws.union_valid left right requires
+      """
   end
 
   # The constraints hex_solver builds: empty, a version, a valid canonical

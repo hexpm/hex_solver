@@ -187,7 +187,7 @@ theorem valid_join (a b : RM) (bv : validR b = true) (al : alower b a = false) :
   cases lo <;> cases lo' <;> cases hi' <;> cases il <;> cases il' <;> cases ih' <;>
     (try simp only [alower, validR]) <;> hs_rank <;> intro bv al <;> hs_omega
 
-theorem union_valid (l r : RM) (lv : validR l = true) (rv : validR r = true) : validR (unionR l r) = true := by
+theorem unionR_valid (l r : RM) (lv : validR l = true) (rv : validR r = true) : validR (unionR l r) = true := by
   simp only [unionR]
   cases al : alower l r <;> cases ah : ahigher l r <;> simp only [ite_true, ite_false, Bool.false_eq_true]
   · exact rv
@@ -233,7 +233,7 @@ theorem union_range_valid (left right : Term)
     boolT_true_iff] at meet
   refine from_depth_one fun n => ?_
   simp only [Lynx.apply_eq, «union_range_valid:ensures/2», hl, hr, bind, Except.bind, union_code _ l r meet,
-    valid_code, union_valid l r lv rv]
+    valid_code, unionR_valid l r lv rv]
   rfl
 
 /-! ### A range and a version -/

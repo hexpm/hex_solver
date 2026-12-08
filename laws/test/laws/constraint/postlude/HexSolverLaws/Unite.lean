@@ -346,7 +346,7 @@ theorem merge_good (p c : CM) (hp : PieceG p) (hc : PieceG c) (m : (anyP p c || 
         subst hy
         simpa [canonR] using this
   · rename_i l r
-    refine ⟨rfl, ⟨?_, ?_, ?_⟩, union_valid l r vp vc'⟩
+    refine ⟨rfl, ⟨?_, ?_, ?_⟩, unionR_valid l r vp vc'⟩
     · have c1 := (canonB_ite (alower l r) l r ap.1 ac.1).1
       have c2 := (canonB_ite (ahigher l r) l r ap.1 ac.1).2
       simp only [unionR, canonR_iff, Bool.and_eq_true]
