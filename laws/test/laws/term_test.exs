@@ -26,6 +26,21 @@ defmodule HexSolver.TermLawsTest do
     prelude "constraint/prelude"
     postlude ["constraint/postlude", "term/postlude"]
 
+    law inverse_allows(term, outcome),
+      requires: (term == :absent or term?(term)) and outcome?(outcome),
+      ensures:
+        term_allows?(Term.inverse(term(term)), outcome) == not term_allows?(term(term), outcome),
+      proof: ~LEAN"""
+      exact HexSolverLaws.inverse_allows term outcome requires
+      """
+
+    law inverse_twice(term),
+      requires: term == :absent or term?(term),
+      ensures: Term.inverse(Term.inverse(term(term))) == term(term),
+      proof: ~LEAN"""
+      exact HexSolverLaws.inverse_twice term requires
+      """
+
     # The intersection of an optional positive term and an optional negative
     # term allows the package to be absent, which the negative term doesn't.
     # The solver doesn't intersect the two: incompatibilities hold no optional
@@ -119,11 +134,14 @@ defmodule HexSolver.TermLawsTest do
   end
 
   # A term on the package "foo" from a repo, nil or a name, with a constraint
-  # constraint?/1 accepts.
+  # constraint?/1 accepts. term(:absent) is the term Term.absent_term/1 builds
+  # for the package being absent.
   def term?({repo, constraint, positive, optional}),
     do: repo?(repo) and constraint?(constraint) and is_boolean(positive) and is_boolean(optional)
 
   def term?(_), do: false
+
+  def term(:absent), do: Term.absent_term(%Term{package_range: %PackageRange{name: "foo"}})
 
   def term({repo, constraint, positive, optional}),
     do: %Term{

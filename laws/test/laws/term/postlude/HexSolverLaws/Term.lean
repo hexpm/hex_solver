@@ -112,6 +112,11 @@ theorem term_code (r c : Term) (g : GM) (p o : Bool) (hc : «constraint/1» c = 
     «term/1» (.tuple #[r, c, boolT p, boolT o]) = .ok (TI.tm r g p o).term := by
   simp only [«term/1», hc, bind, Except.bind, pure, Except.pure, TI.term, tmT, prT]
 
+theorem term_absent_code : «term/1» (.atom "absent") = .ok (TI.abs false).term := by
+  simp only [«term/1», Elixir.HexSolver.Term.«absent_term/1», Elixir.HexSolver.Constraint.«any/0»]
+  hs_maps
+  simp [Erlang.erlang.«is_map/1», Erlang.maps.«update/3», Term.mapPut, TI.term, absInT, absPrT]
+
 theorem inverse_code (t : TI) : Elixir.HexSolver.Term.«inverse/1» t.term = .ok t.inv.term := by
   cases t with
   | tm r g p o =>
@@ -183,6 +188,17 @@ theorem tallows_code (n : Nat) (t : TI) (out : Out) :
       simp only [TI.allows]
       cases p <;> cases teqB (Term.atom "any") s <;> rfl
 
+/-- A term of the laws, `term(:absent)` or a tuple `term?/1` accepts. -/
+theorem input_spec {D : Dispatcher} {t : Term}
+    (h : Except.orElse (Erlang.erlang.«==/2» t (.atom "absent")) («term?/1» D t) = .ok (.atom "true")) :
+    ∃ i : TI, «term/1» t = .ok i.term := by
+  rw [eq_bool] at h
+  cases e : teqB t (.atom "absent")
+  · simp only [e, boolT] at h
+    obtain ⟨r, c, g, p, o, rfl, hc, -, -⟩ := term_spec (D := D) (by simpa [Except.orElse] using h)
+    exact ⟨.tm r g p o, term_code r c g p o hc⟩
+  · exact ⟨.abs false, by rw [(teqB_atom _ _).mp e]; exact term_absent_code⟩
+
 theorem inv_allows (i : TI) (out : Out) : i.inv.allows out = !(i.allows out) := by
   cases i with
   | tm r g p o => cases out <;> cases p <;> simp [TI.inv, TI.allows]
@@ -190,6 +206,31 @@ theorem inv_allows (i : TI) (out : Out) : i.inv.allows out = !(i.allows out) := 
 
 theorem inv_inv (i : TI) : i.inv.inv = i := by
   cases i <;> simp [TI.inv]
+
+theorem inverse_allows (term outcome : Term)
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «inverse_allows:requires/2» Erlang.program.fun_table depth term outcome = .ok Term.true) :
+    ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «inverse_allows:ensures/2» Erlang.program.fun_table depth term outcome = .ok Term.true := by
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «inverse_allows:requires/2», Term.«true», Except.andAlso_eq_true] at requires
+  obtain ⟨ht, ho⟩ := requires
+  obtain ⟨i, hi⟩ := input_spec ht
+  obtain ⟨out, rfl, -, -⟩ := out_spec ho
+  refine from_depth_one fun n => ?_
+  simp only [Lynx.apply_eq, «inverse_allows:ensures/2», hi, inverse_code, tallows_code, bind, Except.bind,
+    not_boolT, inv_allows, eq_bool, teqB_self]
+  rfl
+
+theorem inverse_twice (term : Term)
+    (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
+      Lynx.apply «inverse_twice:requires/1» Erlang.program.fun_table depth term = .ok Term.true) :
+    «inverse_twice:ensures/1» term = .ok Term.true := by
+  obtain ⟨_, requires⟩ := at_bound requires
+  simp only [Lynx.apply_eq, «inverse_twice:requires/1»] at requires
+  obtain ⟨i, hi⟩ := input_spec requires
+  simp only [«inverse_twice:ensures/1», hi, inverse_code, inv_inv, bind, Except.bind, eq_bool, teqB_self]
+  rfl
 
 /-! ### Repos -/
 
