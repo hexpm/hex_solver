@@ -190,7 +190,7 @@ theorem diffP_within (x u : CM) (hx : PieceG x) (hu : isPiece u = true) (gu : go
     simp only [diffP]
     by_cases a : allowsR l y = true
     · simp only [a, ite_true]
-      by_cases s : singleR l = true
+      by_cases s : bothR l y = true
       · simp only [s, ite_true]
         exact ⟨fun f l h => by simp at h, fun c h ne => by simp only [DM.one.injEq] at h; exact absurd h.symm ne⟩
       simp only [s, Bool.false_eq_true, ite_false]

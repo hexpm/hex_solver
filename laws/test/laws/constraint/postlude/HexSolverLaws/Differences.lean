@@ -26,7 +26,7 @@ def diffP : CM → CM → DM
   | .range l, .range r => (diffR l r).getD (.one .empty)
   | .range l, .ver x =>
     if allowsR l x then
-      if singleR l then .one .empty
+      if bothR l x then .one .empty
       else if oeqB l.lo (some x) then .one (.range { l with il := false })
       else if oeqB l.hi (some x) then .one (.range { l with ih := false })
       else .two (.range { l with hi := some x, ih := false }) (.range { l with lo := some x, il := false })
@@ -88,9 +88,9 @@ theorem diffP_model (x u : CM) (hx : isPiece x = true) (hu : isPiece u = true) (
     simp only [diffP, allowsC, comm]
     by_cases a : allowsR l y = true
     · simp only [a, ite_true]
-      by_cases s : singleR l = true
+      by_cases s : bothR l y = true
       · simp only [s, ite_true, allowsD, allowsC]
-        exact (minus_single l y v ax.1 s a).symm
+        exact (minus_both l y v s a).symm
       simp only [s, Bool.false_eq_true, ite_false]
       by_cases m : oeqB l.lo (some y) = true
       · obtain ⟨lo, hi, il, ih⟩ := l
@@ -942,7 +942,7 @@ theorem chain_tail {u : CM} {us : List CM} (h : ChainA (u :: us)) : ChainA us :=
   | nil => trivial
   | cons => exact h.2
 
-theorem valid_minOff (l : RM) (y : VS) (lv : validR l = true) (s : singleR l = false)
+theorem valid_minOff (l : RM) (y : VS) (lv : validR l = true) (s : bothR l y = false)
     (m : oeqB l.lo (some y) = true) : validR { l with il := false } = true := by
   obtain ⟨lo, hi, il, ih⟩ := l
   cases lo with
@@ -950,10 +950,10 @@ theorem valid_minOff (l : RM) (y : VS) (lv : validR l = true) (s : singleR l = f
   | some w =>
     hs_keys (okeys hi ++ [w.key, y.key])
     revert lv s m
-    cases hi <;> cases il <;> cases ih <;> (try simp only [validR, singleR, oeqB]) <;> hs_rank <;> intro lv s m <;>
+    cases hi <;> cases il <;> cases ih <;> (try simp only [validR, bothR, oeqB]) <;> hs_rank <;> intro lv s m <;>
       hs_omega
 
-theorem valid_maxOff (l : RM) (y : VS) (lv : validR l = true) (s : singleR l = false)
+theorem valid_maxOff (l : RM) (y : VS) (lv : validR l = true) (s : bothR l y = false)
     (n : oeqB l.hi (some y) = true) : validR { l with ih := false } = true := by
   obtain ⟨lo, hi, il, ih⟩ := l
   cases hi with
@@ -961,7 +961,7 @@ theorem valid_maxOff (l : RM) (y : VS) (lv : validR l = true) (s : singleR l = f
   | some w =>
     hs_keys (okeys lo ++ [w.key, y.key])
     revert lv s n
-    cases lo <;> cases il <;> cases ih <;> (try simp only [validR, singleR, oeqB]) <;> hs_rank <;> intro lv s n <;>
+    cases lo <;> cases il <;> cases ih <;> (try simp only [validR, bothR, oeqB]) <;> hs_rank <;> intro lv s n <;>
       hs_omega
 
 theorem valid_below (l : RM) (y : VS) (a : allowsR l y = true) (m : oeqB l.lo (some y) = false) :
@@ -1004,11 +1004,11 @@ theorem diffP_parts (x u : CM) (hx : PieceG x) (hu : isPiece u = true) (gu : goo
     simp only [diffP]
     by_cases a : allowsR l y = true
     · simp only [a, ite_true]
-      by_cases s : singleR l = true
+      by_cases s : bothR l y = true
       · simp only [s, ite_true]
         exact ⟨fun f l h => by simp at h, fun c h ne => by simp only [DM.one.injEq] at h; exact absurd h.symm ne⟩
       simp only [s, Bool.false_eq_true, ite_false]
-      have s' : singleR l = false := by simpa using s
+      have s' : bothR l y = false := by simpa using s
       by_cases m : oeqB l.lo (some y) = true
       · simp only [m, ite_true]
         refine ⟨fun f l h => by simp at h, fun c h _ => ?_⟩

@@ -626,31 +626,25 @@ theorem difference_range_valid (left right : Term)
 @[reducible] def RM.above (r : RM) (x : VS) : Term :=
   .map (rfields x.term (bterm r.hi) (.atom "false") (boolT r.ih))
 
-/-- `Range.single_version?/1`: both bounds included and equal. -/
-def singleR (r : RM) : Bool := r.il && r.ih && oeqB r.lo r.hi
+/-- Both bounds of `r` are the version `x`. -/
+def bothR (r : RM) (x : VS) : Bool := oeqB r.lo (some x) && oeqB r.hi (some x)
 
-open Elixir.HexSolver.Constraints in
-theorem single_code (r : RM) : Range.«single_version?/1» r.term = .ok (boolT (singleR r)) := by
-  obtain ⟨lo, hi, il, ih⟩ := r
-  simp only [Range.«single_version?/1»]
-  hs_maps
-  cases il <;> cases ih <;> simp only [singleR, Bool.false_and, Bool.and_false, Bool.true_and] <;> try rfl
-  cases lo <;> cases hi <;> (try simp only [bterm, VS.term]) <;> hs_vers <;> simp only [oeqB, vc, VS.key] <;>
-    (try rfl)
-  generalize tcmp _ _ = o
-  cases o <;> rfl
-
-@[simp] theorem truthy_boolT (x : Bool) (bb : Bool) :
-    Except.andAlso (Erlang.erlang.«/=/2» (boolT x) (.atom "nil")) (Erlang.erlang.«/=/2» (boolT x) (.atom "false"))
-      bb = .ok (boolT x) := by
-  cases x <;> simp [Erlang.erlang.«/=/2»]
+theorem bound_eq_code (o : Option VS) (x : VS) :
+    Erlang.erlang.«==/2» (bterm o) x.term = .ok (boolT (oeqB o (some x))) := by
+  obtain ⟨a, b, c, p⟩ := x
+  cases o with
+  | none => exact nil_eq_ver a b c p
+  | some y =>
+    obtain ⟨a', b', c', p'⟩ := y
+    simp only [bterm, VS.term, version_eq, oeqB, vc, VS.key]
+    cases tcmp (key a' b' c' p') (key a b c p) <;> simp
 
 set_option maxHeartbeats 1000000 in
 open Elixir.HexSolver in
 theorem diff_version_code (D D' : Dispatcher) (hD : D.inner = some D') (l : RM) (x : VS) :
     Constraint.«difference/2» D l.term x.term =
       if allowsR l x then
-        if singleR l then .ok CM.empty.term
+        if bothR l x then .ok CM.empty.term
         else if oeqB l.lo (some x) then .ok l.minOff
         else if oeqB l.hi (some x) then .ok l.maxOff
         else .ok (unionT (l.below x) (l.above x))
@@ -659,6 +653,8 @@ theorem diff_version_code (D D' : Dispatcher) (hD : D.inner = some D') (l : RM) 
   simp only at hD
   subst hD
   obtain ⟨lo, hi, il, ih⟩ := l
+  have e1 := bound_eq_code lo x
+  have e2 := bound_eq_code hi x
   obtain ⟨a, b, c, p⟩ := x
   simp only [Constraint.«difference/2»]
   hs_maps
@@ -667,13 +663,11 @@ theorem diff_version_code (D D' : Dispatcher) (hD : D.inner = some D') (l : RM) 
   simp only [allows_code]
   cases allowsR ⟨lo, hi, il, ih⟩ (a, b, c, p) <;> simp only [boolT, Bool.false_eq_true, ite_true, ite_false]
   all_goals (try rfl)
-  simp only [single_code, truthy_boolT, guard_ok_boolT]
-  cases singleR ⟨lo, hi, il, ih⟩ <;> simp only [Bool.false_eq_true, ite_true, ite_false]
-  all_goals (try rfl)
-  cases lo <;> cases hi <;> (try simp only [bterm, VS.term]) <;> hs_vers <;>
-    simp only [oeqB, vc, VS.key, Bool.false_eq_true, ite_false, beq_iff_eq] <;>
-    (repeat' hs_eq) <;>
-    simp [Term.«true», Term.«false», Erlang.erlang.«is_map/1», Erlang.maps.«update/3», Term.mapPut]
+  simp only [VS.term] at e1 e2
+  simp only [e1, e2, bothR, andAlso_ok_boolT]
+  by_cases h1 : oeqB lo (some (a, b, c, p)) = true <;> by_cases h2 : oeqB hi (some (a, b, c, p)) = true <;>
+    (try simp only [Bool.not_eq_true] at h1) <;> (try simp only [Bool.not_eq_true] at h2) <;>
+    simp [h1, h2, Term.«true», Erlang.erlang.«is_map/1», Erlang.maps.«update/3», Term.mapPut]
 
 open Elixir.HexSolver in
 theorem allows_minOff (D : Dispatcher) (r : RM) (v : VS) :
@@ -728,22 +722,17 @@ theorem minus_out (l : RM) (x v : VS) (h : allowsR l x = false) :
   cases lo <;> cases hi <;> cases il <;> cases ih <;> simp only [allowsR, lowOK, highOK] <;> hs_rank <;> intro h <;>
     hs_omega
 
-/-- A canonical single version range allows only its version. -/
-theorem minus_single (l : RM) (x v : VS) (lc : canonR l = true) (s : singleR l = true) (h : allowsR l x = true) :
+/-- A range whose bounds are both the version allows only that version. -/
+theorem minus_both (l : RM) (x v : VS) (s : bothR l x = true) (h : allowsR l x = true) :
     (allowsR l v && !(vc v x == .eq)) = false := by
   obtain ⟨lo, hi, il, ih⟩ := l
-  simp only [singleR, Bool.and_eq_true] at s
-  obtain ⟨⟨rfl, rfl⟩, s⟩ := s
-  cases lo <;> cases hi <;> simp [canonR, oeqB] at lc s
+  cases lo <;> cases hi <;> simp [bothR, oeqB] at s
   rename_i a b
   hs_keys [a.key, b.key, x.key, v.key]
   revert s h
-  simp only [allowsR, lowOK, highOK]
-  hs_rank
-  intro s h
-  hs_omega
+  cases il <;> cases ih <;> simp only [allowsR, lowOK, highOK] <;> hs_rank <;> intro s h <;> hs_omega
 
-theorem diff_version_model (n : Nat) (l : RM) (x v : VS) (lc : canonR l = true) :
+theorem diff_version_model (n : Nat) (l : RM) (x v : VS) :
     ∃ t, Elixir.HexSolver.Constraint.«difference/2» (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) l.term
         x.term = .ok t ∧
       Elixir.HexSolver.Constraint.«allows?/2» (Dispatcher.ofTable Erlang.program.fun_table (n + 1)) t v.term =
@@ -751,10 +740,10 @@ theorem diff_version_model (n : Nat) (l : RM) (x v : VS) (lc : canonR l = true) 
   rw [diff_version_code _ _ (ofTable_inner _ n)]
   by_cases a : allowsR l x = true
   · simp only [a, ite_true]
-    by_cases s : singleR l = true
+    by_cases s : bothR l x = true
     · simp only [s, ite_true]
       refine ⟨_, rfl, ?_⟩
-      rw [constraint_allows_code, minus_single l x v lc s a]
+      rw [constraint_allows_code, minus_both l x v s a]
       rfl
     simp only [s, Bool.false_eq_true, ite_false]
     by_cases m : oeqB l.lo (some x) = true
@@ -787,12 +776,12 @@ theorem difference_version_allows (left right version : Term)
     ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →
       Lynx.apply «difference_version_allows:ensures/3» Erlang.program.fun_table depth left right version = .ok Term.true := by
   simp only [«difference_version_allows:requires/3», Term.«true», Except.andAlso_eq_true] at requires
-  obtain ⟨⟨⟨hl, hc⟩, hx⟩, hv⟩ := requires
-  obtain ⟨l, hl, -, lc, -, -⟩ := range_canon hl hc
+  obtain ⟨⟨hl, hx⟩, hv⟩ := requires
+  obtain ⟨l, hl, -⟩ := range_rm hl
   obtain ⟨x, hx⟩ := version_vs hx
   obtain ⟨w, hw⟩ := version_vs hv
   refine from_depth_one fun n => ?_
-  obtain ⟨t, ht, tm⟩ := diff_version_model n l x w lc
+  obtain ⟨t, ht, tm⟩ := diff_version_model n l x w
   simp only [Lynx.apply_eq, «difference_version_allows:ensures/3», hl, hx, hw, bind, Except.bind, ht, tm, allows_code,
     elixir_compare, ne_ordAtom_eq, andAlso_ok_boolT, boolT_eq_boolT, beq_self_eq_true]
   rfl

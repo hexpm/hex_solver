@@ -119,7 +119,7 @@ defmodule HexSolver.ConstraintLawsTest do
       """
 
     law difference_version_allows(left, right, version),
-      requires: range?(left) and canonical?(left) and version?(right) and version?(version),
+      requires: range?(left) and version?(right) and version?(version),
       ensures:
         Constraint.allows?(Constraint.difference(range(left), version(right)), version(version)) ==
           (Constraint.allows?(range(left), version(version)) and
