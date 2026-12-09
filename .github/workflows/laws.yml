@@ -1,0 +1,74 @@
+name: Laws
+
+on:
+  push:
+    paths:
+      - "lib/**"
+      - "laws/**"
+      - "mix.exs"
+      - ".github/workflows/laws.yml"
+  pull_request:
+    paths:
+      - "lib/**"
+      - "laws/**"
+      - "mix.exs"
+      - ".github/workflows/laws.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  laws:
+    name: Laws
+    # A pull request from a branch in this repository checks the same commit
+    # as the branch's push, so only pull requests from forks run here.
+    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: laws
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The proofs are checked against the code these versions compile
+      - name: Install OTP and Elixir
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: "29.1.3"
+          elixir-version: "1.20.5"
+
+      - name: Cache Lean toolchain
+        id: elan-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: elan-${{ hashFiles('laws/lean-toolchain') }}
+
+      - name: Install Elan
+        if: ${{ steps.elan-cache.outputs.cache-hit != 'true' }}
+        run: curl -sSfL https://raw.githubusercontent.com/leanprover/elan/36ddaff586712bd1b667caf5ee2a55137eb5a89a/elan-init.sh | sh -s -- -y --default-toolchain none
+
+      - name: Add Elan to PATH
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # Lynx's Lean library is built inside its dependency directory
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: laws/deps
+          key: laws-deps-${{ hashFiles('laws/mix.lock', 'laws/lean-toolchain') }}
+
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Check for unused dependencies
+        run: mix deps.unlock --check-unused
+
+      - name: Check mix format
+        run: mix format --check-formatted
+
+      - name: Verify laws
+        run: mix test
