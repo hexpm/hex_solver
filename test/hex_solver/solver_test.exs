@@ -46,6 +46,20 @@ defmodule HexSolver.SolverTest do
       assert run([{"foo", "1.0.0"}]) == %{"foo" => "1.0.0"}
     end
 
+    test "single fixed dep with build metadata" do
+      Registry.put("foo", "1.0.0+build", [])
+
+      assert run([{"foo", "1.0.0"}]) == %{"foo" => "1.0.0+build"}
+    end
+
+    test "versions with build metadata and their dependencies" do
+      Registry.put("foo", "1.0.0+build", [{"bar", "~> 1.0"}])
+      Registry.put("foo", "1.1.0", [{"bar", "~> 2.0"}])
+      Registry.put("bar", "1.0.0+build", [])
+
+      assert run([{"foo", "~> 1.0"}]) == %{"foo" => "1.0.0+build", "bar" => "1.0.0+build"}
+    end
+
     test "single loose dep" do
       Registry.put("foo", "1.1.0", [])
 
@@ -306,6 +320,17 @@ defmodule HexSolver.SolverTest do
       Registry.put("foo", "1.2.0", [])
 
       assert run([{"foo", "~> 1.0"}], [{"foo", "1.1.0"}]) == %{"foo" => "1.1.0"}
+    end
+
+    test "locked version with build metadata" do
+      Registry.put("foo", "1.0.0+build", [])
+      Registry.put("foo", "1.1.0", [])
+      locked = [%{repo: nil, name: "foo", version: Version.parse!("1.0.0+build"), label: "foo"}]
+
+      assert {:ok, %{"foo" => {version, nil}}} =
+               HexSolver.run(Registry, to_dependencies([{"foo", "~> 1.0"}]), locked, [])
+
+      assert to_string(version) == "1.0.0+build"
     end
 
     test "locked package that doesn't exist" do

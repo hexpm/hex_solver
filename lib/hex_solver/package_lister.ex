@@ -13,7 +13,8 @@ defmodule HexSolver.PackageLister do
             already_returned: %{},
             versions: %{},
             candidates: %{},
-            dependencies: %{}
+            dependencies: %{},
+            build_versions: %{}
 
   def new(registry, root_dependencies, locked, overrides) do
     %PackageLister{
@@ -121,7 +122,7 @@ defmodule HexSolver.PackageLister do
         {lister, lower} = lower_bound(lister, run, index - 1, version)
         {lister, upper} = upper_bound(lister, run, index + 1)
 
-        range = %Range{min: lower, max: upper, include_min: !!lower}
+        range = Range.normalize(%Range{min: lower, max: upper, include_min: !!lower})
         package_range = %PackageRange{repo: package_repo, name: package, constraint: range}
         package_term = %Term{positive: true, package_range: package_range}
 
@@ -239,22 +240,47 @@ defmodule HexSolver.PackageLister do
         {lister, result}
 
       %{} ->
-        result = uncached_versions(lister, repo, package)
+        {lister, result} = uncached_versions(lister, repo, package)
         {%{lister | versions: Map.put(lister.versions, key, result)}, result}
     end
   end
 
-  defp uncached_versions(_lister, _repo, "$root"), do: {:ok, [@version_1]}
-  defp uncached_versions(_lister, _repo, "$lock"), do: {:ok, [@version_1]}
+  defp uncached_versions(lister, _repo, "$root"), do: {lister, {:ok, [@version_1]}}
+  defp uncached_versions(lister, _repo, "$lock"), do: {lister, {:ok, [@version_1]}}
 
   defp uncached_versions(%PackageLister{} = lister, repo, package) do
     root_dependency = find_root_dependency(lister, repo, package)
 
     if root_dependency do
-      {:ok, [@version_1]}
+      {lister, {:ok, [@version_1]}}
     else
-      lister.registry.versions(repo, package)
+      case lister.registry.versions(repo, package) do
+        {:ok, versions} -> strip_build(lister, repo, package, versions)
+        :error -> {lister, :error}
+      end
     end
+  end
+
+  # Versions that only differ in build metadata are the same version to the
+  # solver. The registry is called, and the solution returned, with the
+  # version the registry listed.
+  defp strip_build(lister, repo, package, versions) do
+    {versions, build_versions} =
+      Enum.map_reduce(versions, lister.build_versions, fn version, build_versions ->
+        stripped = %{version | build: nil}
+
+        if version.build do
+          {stripped, Map.put(build_versions, {repo, package, stripped}, version)}
+        else
+          {stripped, build_versions}
+        end
+      end)
+
+    {%{lister | build_versions: build_versions}, {:ok, Enum.uniq(versions)}}
+  end
+
+  def registry_version(%PackageLister{} = lister, repo, package, version) do
+    Map.get(lister.build_versions, {repo, package, version}, version)
   end
 
   # Dependencies are loaded as the solver needs them and kept for the solve
@@ -307,7 +333,11 @@ defmodule HexSolver.PackageLister do
     if root_dependency do
       {:ok, dependency_map(root_dependency.dependencies)}
     else
-      case lister.registry.dependencies(repo, package, version) do
+      case lister.registry.dependencies(
+             repo,
+             package,
+             registry_version(lister, repo, package, version)
+           ) do
         {:ok, dependencies} -> {:ok, dependency_map(dependencies)}
         :error -> :error
       end

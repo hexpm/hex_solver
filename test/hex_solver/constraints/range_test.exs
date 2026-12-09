@@ -393,13 +393,13 @@ defmodule HexSolver.Constraints.RangeTest do
                  %Range{min: version1, max: version2, include_max: true},
                  version2
                ) ==
-                 %Range{min: version1, max: version2}
+                 Range.normalize(%Range{min: version1, max: version2})
 
         assert Constraint.difference(
                  %Range{min: version1, max: version2, include_min: true},
                  version1
                ) ==
-                 %Range{min: version1, max: version2}
+                 Range.normalize(%Range{min: version1, max: version2})
 
         assert Constraint.difference(%Range{min: version2, max: version3}, version1) ==
                  %Range{min: version2, max: version3}
@@ -408,13 +408,19 @@ defmodule HexSolver.Constraints.RangeTest do
                  %Range{min: version1, max: version3, include_min: true, include_max: true},
                  version2
                ) ==
-                 %Union{
-                   ranges: [
-                     %Range{min: version1, max: version2, include_min: true},
-                     %Range{min: version2, max: version3, include_max: true}
-                   ]
-                 }
+                 Constraint.from_list([
+                   %Range{min: version1, max: version2, include_min: true},
+                   %Range{min: version2, max: version3, include_max: true}
+                 ])
       end
+    end
+
+    test "with the version of a single version range" do
+      range = %Range{min: v("1.0.0"), max: v("1.0.0"), include_min: true, include_max: true}
+      assert Constraint.difference(range, v("1.0.0")) == %Empty{}
+
+      range = %Range{include_min: true, include_max: true}
+      refute Constraint.empty?(Constraint.difference(range, v("1.0.0")))
     end
 
     property "with range" do
@@ -436,13 +442,13 @@ defmodule HexSolver.Constraints.RangeTest do
                  %Range{min: version1, max: version3},
                  %Range{min: version2, max: version4}
                ) ==
-                 %Range{min: version1, max: version2, include_max: true}
+                 Range.normalize(%Range{min: version1, max: version2, include_max: true})
 
         assert Constraint.difference(
                  %Range{min: version2, max: version4},
                  %Range{min: version1, max: version3}
                ) ==
-                 %Range{min: version3, max: version4, include_min: true}
+                 Range.normalize(%Range{min: version3, max: version4, include_min: true})
 
         assert Constraint.difference(
                  %Range{min: version1, max: version2},
@@ -454,23 +460,19 @@ defmodule HexSolver.Constraints.RangeTest do
                  %Range{min: version1, max: version4},
                  %Range{min: version2, max: version3}
                ) ==
-                 %Union{
-                   ranges: [
-                     %Range{min: version1, max: version2, include_max: true},
-                     %Range{min: version3, max: version4, include_min: true}
-                   ]
-                 }
+                 Constraint.from_list([
+                   %Range{min: version1, max: version2, include_max: true},
+                   %Range{min: version3, max: version4, include_min: true}
+                 ])
 
         assert Constraint.difference(
                  %Range{min: version1, max: version4},
                  %Range{min: version2, max: version3, include_min: true, include_max: true}
                ) ==
-                 %Union{
-                   ranges: [
-                     %Range{min: version1, max: version2},
-                     %Range{min: version3, max: version4}
-                   ]
-                 }
+                 Constraint.from_list([
+                   %Range{min: version1, max: version2},
+                   %Range{min: version3, max: version4}
+                 ])
 
         assert Constraint.difference(
                  %Range{min: version1, max: version2, include_min: true, include_max: true},
@@ -502,14 +504,27 @@ defmodule HexSolver.Constraints.RangeTest do
         assert Constraint.difference(
                  %Range{min: version1, max: version4},
                  %Union{ranges: [version2, version3]}
-               ) == %Union{
-                 ranges: [
+               ) ==
+                 Constraint.from_list([
                    %Range{min: version1, max: version2},
                    %Range{min: version2, max: version3},
                    %Range{min: version3, max: version4}
-                 ]
-               }
+                 ])
       end
+    end
+
+    test "with adjacent union ranges" do
+      range = %Range{min: v("0.0.0"), max: v("3.0.0"), include_min: true, include_max: true}
+
+      union = %Union{
+        ranges: [
+          %Range{min: v("1.0.0"), max: v("2.0.0"), include_min: true},
+          %Range{min: v("2.0.0"), max: v("3.0.0"), include_min: true, include_max: true}
+        ]
+      }
+
+      assert Constraint.difference(range, union) ==
+               %Range{min: v("0.0.0"), max: v("1.0.0"), include_min: true}
     end
   end
 
@@ -583,12 +598,18 @@ defmodule HexSolver.Constraints.RangeTest do
         assert Constraint.intersect(
                  %Range{min: version1, max: version3},
                  %Range{min: version2, max: version4}
-               ) == %Range{min: version2, max: version3}
+               ) == Range.normalize(%Range{min: version2, max: version3})
 
         assert Constraint.intersect(
                  %Range{min: version1, max: version3, include_max: true},
                  %Range{min: version2, max: version4, include_min: true}
-               ) == %Range{min: version2, max: version3, include_min: true, include_max: true}
+               ) ==
+                 Range.normalize(%Range{
+                   min: version2,
+                   max: version3,
+                   include_min: true,
+                   include_max: true
+                 })
 
         assert Constraint.intersect(%Range{}, %Range{}) == %Range{}
       end
@@ -624,10 +645,10 @@ defmodule HexSolver.Constraints.RangeTest do
                  %Range{min: version1, max: version3}
 
         assert Constraint.union(%Range{min: version1, max: version2}, version2) ==
-                 %Range{min: version1, max: version2, include_max: true}
+                 Range.normalize(%Range{min: version1, max: version2, include_max: true})
 
         assert Constraint.union(%Range{min: version1, max: version2}, version1) ==
-                 %Range{min: version1, max: version2, include_min: true}
+                 Range.normalize(%Range{min: version1, max: version2, include_min: true})
       end
     end
 
@@ -640,23 +661,19 @@ defmodule HexSolver.Constraints.RangeTest do
                  %Range{min: version1, max: version2},
                  %Range{min: version3, max: version4}
                ) ==
-                 %Union{
-                   ranges: [
-                     %Range{min: version1, max: version2},
-                     %Range{min: version3, max: version4}
-                   ]
-                 }
+                 Constraint.from_list([
+                   %Range{min: version1, max: version2},
+                   %Range{min: version3, max: version4}
+                 ])
 
         assert Constraint.union(
                  %Range{min: version3, max: version4},
                  %Range{min: version1, max: version2}
                ) ==
-                 %Union{
-                   ranges: [
-                     %Range{min: version1, max: version2},
-                     %Range{min: version3, max: version4}
-                   ]
-                 }
+                 Constraint.from_list([
+                   %Range{min: version1, max: version2},
+                   %Range{min: version3, max: version4}
+                 ])
       end
     end
 
@@ -665,6 +682,13 @@ defmodule HexSolver.Constraints.RangeTest do
                 union <- union() do
         assert Constraint.union(range, union) == Constraint.union([range, union])
       end
+    end
+
+    test "overlapping ranges with inclusive nil bounds" do
+      left = %Range{max: v("2.0.0"), include_min: true, include_max: true}
+      right = %Range{min: v("1.0.0"), include_min: true, include_max: true}
+
+      assert Constraint.any?(Constraint.union([left, right]))
     end
   end
 

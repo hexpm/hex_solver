@@ -132,8 +132,12 @@ defmodule HexSolver.Term do
     end
   end
 
+  # A term can satisfy a term for the same package from another repo, such as a
+  # version selected from one repo satisfying a negative term for another repo
   def satisfies?(%Term{} = left, %Term{} = right, opts \\ []) do
-    compatible_package?(left, right) and relation(left, right, opts) == :subset
+    (compatible_package?(left, right) or
+       left.package_range.name == right.package_range.name) and
+      relation(left, right, opts) == :subset
   end
 
   def inverse(%Term{} = term) do
@@ -174,7 +178,7 @@ defmodule HexSolver.Term do
     repo == @any_repo
   end
 
-  defp non_empty_term(_term, %Empty{}, _optional, _positive) do
+  defp non_empty_term(_term, %Empty{}, _optional, true) do
     nil
   end
 
