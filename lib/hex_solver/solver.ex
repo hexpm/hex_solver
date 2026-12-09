@@ -3,14 +3,13 @@ defmodule HexSolver.Solver do
 
   alias HexSolver.{
     Assignment,
+    Constraint,
     Incompatibility,
     PackageLister,
     PackageRange,
     PartialSolution,
     Term
   }
-
-  alias HexSolver.Constraints.Util
 
   require Logger
 
@@ -157,7 +156,7 @@ defmodule HexSolver.Solver do
 
         {:error, lister, %PackageRange{} = package_range} ->
           state = %{state | lister: lister}
-          package_range = %PackageRange{package_range | constraint: Util.any()}
+          package_range = %PackageRange{package_range | constraint: Constraint.any()}
           term = %Term{positive: true, package_range: package_range}
           incompatibility = Incompatibility.new([term], :package_not_found)
           state = add_incompatibility(state, incompatibility)

@@ -2,14 +2,14 @@ defmodule HexSolver.Constraints.UnionTest do
   use HexSolver.Case, async: true
   use ExUnitProperties
 
-  alias HexSolver.{Constraint, Util}
+  alias HexSolver.{Constraint, Requirement, Util}
   alias HexSolver.Constraints.Union
 
   property "allows?/2" do
     check all union <- union(),
               version <- version() do
       assert Enum.any?(union.ranges, &Constraint.allows_any?(&1, version)) ==
-               Union.allows?(union, version)
+               Constraint.allows?(union, version)
     end
   end
 
@@ -17,7 +17,7 @@ defmodule HexSolver.Constraints.UnionTest do
     check all union <- union(),
               constraint <- constraint() do
       assert Enum.any?(union.ranges, &Constraint.allows_any?(&1, constraint)) ==
-               Union.allows_any?(union, constraint)
+               Constraint.allows_any?(union, constraint)
     end
   end
 
@@ -25,7 +25,7 @@ defmodule HexSolver.Constraints.UnionTest do
     check all union <- union(),
               constraint <- constraint() do
       if Enum.all?(union.ranges, &Constraint.allows_all?(&1, constraint)) do
-        assert Union.allows_all?(union, constraint)
+        assert Constraint.allows_all?(union, constraint)
       end
     end
   end
@@ -56,11 +56,19 @@ defmodule HexSolver.Constraints.UnionTest do
         assert Constraint.difference(union, version) == union
       end
     end
+
+    test "with a version split off the end of a range" do
+      left = Requirement.to_constraint!("<= 2.0.0 or == 3.0.0")
+      right = Requirement.to_constraint!("> 1.0.0 and < 2.0.0 or > 2.0.0 and < 2.5.0")
+
+      assert Constraint.difference(left, right) ==
+               Requirement.to_constraint!("<= 1.0.0 or == 2.0.0 or == 3.0.0")
+    end
   end
 
   property "to_string/1" do
     check all union <- union() do
-      assert is_binary(Union.to_string(union))
+      assert is_binary(Constraint.to_string(union))
     end
   end
 
