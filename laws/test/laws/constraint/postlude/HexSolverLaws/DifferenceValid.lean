@@ -3,6 +3,8 @@ module
 public import Lynx
 public import HexSolverLaws.IntersectValid
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

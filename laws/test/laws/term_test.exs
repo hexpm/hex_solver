@@ -9,7 +9,9 @@ defmodule HexSolver.TermLawsTest do
 
   alias HexSolver.{Constraint, PackageRange, Term}
 
-  laws "term" do
+  # Lean warnings fail the laws. Lynx sets these options in the translated
+  # modules only, so the prelude and postlude files set warningAsError too.
+  laws "term", options: [warningAsError: true] do
     # The laws build every version and range from their fields, so string
     # parsing is never reached.
     cutoff &Elixir.Version.Parser.parse_version/1

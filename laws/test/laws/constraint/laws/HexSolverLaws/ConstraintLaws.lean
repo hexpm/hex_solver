@@ -4,6 +4,8 @@ public import Lynx
 public import HexSolverLaws.CompareAll
 public import Elixir.HexSolver.ConstraintLawsTest
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx
@@ -245,8 +247,8 @@ theorem piece_witness_code (c : CM) (hc : AccOK c ∨ c = .empty) :
       obtain ⟨m1, m2, m3, m4⟩ := m
       cases il <;> cases alt <;> simp only [«piece_witness/1», CM.term, RM.term, RM.entries, RM.stdEntries, bterm,
         Bool.false_eq_true, ↓reduceIte, witC, loWit, VS.term, ver] at nc ⊢ <;> hs_maps <;> first | exact nc | rfl
-  | empty => simp [«piece_witness/1», Term.getMapKeys, witC]; rfl
-  | any => simp [«piece_witness/1», Term.getMapKeys, witC]; rfl
+  | empty => simp [«piece_witness/1», Term.getMapKeys, witC, minV, Term.list]
+  | any => simp [«piece_witness/1», Term.getMapKeys, witC, minV, Term.list]
 
 theorem witness_code (g : GM) (hg : ValidO g) : «witness/1» g.term = .ok (witG g).term := by
   rcases hg with hg | rfl

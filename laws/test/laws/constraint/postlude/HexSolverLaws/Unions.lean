@@ -4,6 +4,8 @@ public import Lynx
 public import HexSolverLaws.Difference
 public import HexSolverLaws.Compare
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

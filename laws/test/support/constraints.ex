@@ -74,20 +74,19 @@ defmodule HexSolverLaws.Constraints do
   def constraints([]), do: []
   def constraints([value | rest]), do: [constraint(value) | constraints(rest)]
 
+  # 0.0.0-0, the smallest version.
+  @minimum %Version{major: 0, minor: 0, patch: 0, pre: [0]}
+
   # The smallest version a constraint allows, when it allows any: the
   # smallest version of its first piece.
   def witness(%Union{ranges: [first | _]}), do: piece_witness(first)
   def witness(constraint), do: piece_witness(constraint)
 
   defp piece_witness(%Version{} = version), do: version
-  defp piece_witness(%Range{min: nil}), do: minimum(0)
+  defp piece_witness(%Range{min: nil}), do: @minimum
   defp piece_witness(%Range{min: min, include_min: true}), do: min
   defp piece_witness(%Range{min: min}), do: next(min)
-  defp piece_witness(_), do: minimum(0)
-
-  # 0.0.0-0, built from a variable so that Lynx gives the struct its keys in
-  # the same order as the versions version/1 builds.
-  defp minimum(zero), do: %Version{major: zero, minor: zero, patch: zero, pre: [zero]}
+  defp piece_witness(_), do: @minimum
 
   # A version a constraint doesn't allow, when there is one: the smallest
   # version above its first piece, or below the constraint.
@@ -95,7 +94,7 @@ defmodule HexSolverLaws.Constraints do
   def gap(%Version{} = version), do: next(version)
   def gap(%Range{min: nil} = range), do: gap_after(range)
   def gap(%Range{min: min, include_min: false}), do: min
-  def gap(_), do: minimum(0)
+  def gap(_), do: @minimum
 
   defp gap_after(%Version{} = version), do: next(version)
   defp gap_after(%Range{max: max, include_max: false}), do: max

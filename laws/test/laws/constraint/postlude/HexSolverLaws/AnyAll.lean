@@ -2,6 +2,8 @@ module
 
 public import HexSolverLaws.Range
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

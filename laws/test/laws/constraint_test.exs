@@ -10,7 +10,9 @@ defmodule HexSolver.ConstraintLawsTest do
   alias HexSolver.Constraint
   alias HexSolver.Constraints.{Empty, Range}
 
-  laws "constraint" do
+  # Lean warnings fail the laws. Lynx sets these options in the translated
+  # modules only, so the prelude and postlude files set warningAsError too.
+  laws "constraint", options: [warningAsError: true] do
     # The laws build every version and range from their fields, so string
     # parsing is never reached.
     cutoff &Elixir.Version.Parser.parse_version/1

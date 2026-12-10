@@ -3,6 +3,8 @@ module
 public import Lynx
 public import HexSolverLaws.AllAny
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

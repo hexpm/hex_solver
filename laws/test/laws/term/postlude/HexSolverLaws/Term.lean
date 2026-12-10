@@ -5,6 +5,8 @@ public import HexSolverLaws.CompareAll
 public import Elixir.HexSolver.Term
 public import Elixir.HexSolver.TermLawsTest
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx
@@ -41,8 +43,8 @@ def tmT (r c : Term) (p o : Bool) : Term :=
 
 /-- The package range of `term(:absent)`. -/
 def absPrT : Term :=
-  .map [(.atom "name", fooT), (.atom "constraint", CM.any.term),
-    (.atom "__struct__", .atom "Elixir.HexSolver.PackageRange"), (.atom "repo", .atom "any")]
+  .map [(.atom "__struct__", .atom "Elixir.HexSolver.PackageRange"), (.atom "constraint", CM.any.term),
+    (.atom "name", fooT), (.atom "repo", .atom "any")]
 
 /-- `term(:absent)`, and its inverse when `p` is true. -/
 def absInT (p : Bool) : Term :=
