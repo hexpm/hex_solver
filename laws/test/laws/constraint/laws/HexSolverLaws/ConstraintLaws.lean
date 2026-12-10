@@ -4,6 +4,8 @@ public import Lynx
 public import HexSolverLaws.CompareAll
 public import Elixir.HexSolver.ConstraintLawsTest
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

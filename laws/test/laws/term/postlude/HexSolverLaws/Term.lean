@@ -5,6 +5,8 @@ public import HexSolverLaws.CompareAll
 public import Elixir.HexSolver.Term
 public import Elixir.HexSolver.TermLawsTest
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

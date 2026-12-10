@@ -9,6 +9,8 @@ public import Elixir.List
 public import Elixir.HexSolver.Constraint
 public import Erlang.program
 
+set_option warningAsError true
+
 @[expose] public section
 
 open Lynx

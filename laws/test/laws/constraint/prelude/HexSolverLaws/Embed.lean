@@ -2,6 +2,8 @@ module
 
 public import Lynx
 
+set_option warningAsError true
+
 @[expose] public section
 
 namespace HexSolverLaws
