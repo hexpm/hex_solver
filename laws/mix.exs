@@ -17,7 +17,7 @@ defmodule HexSolverLaws.MixProject do
   defp deps do
     [
       {:hex_solver, path: ".."},
-      {:lynx, github: "josevalim/lynx", ref: "0f0ab5a21d09a593952579c10089035fc93c40f7"}
+      {:lynx, github: "josevalim/lynx", ref: "57254878e42fc043c77b94e9841369cd1f2bd185"}
     ]
   end
 end
