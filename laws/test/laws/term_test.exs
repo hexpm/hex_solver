@@ -18,8 +18,6 @@ defmodule HexSolver.TermLawsTest do
     cutoff_impls Enumerable, except: [List]
     # Lean can't show that these recursions terminate.
     termination_suffix &:lists.seq_loop/4, ~LEAN"partial_fixpoint"
-    termination_suffix &:lists.mergel/2, ~LEAN"partial_fixpoint"
-    termination_suffix &:lists.rmergel/2, ~LEAN"partial_fixpoint"
     termination_suffix &HexSolver.Constraint.compare/2, ~LEAN"partial_fixpoint"
     termination_suffix &HexSolver.Constraint.allows_any?/2, ~LEAN"partial_fixpoint"
     termination_suffix &HexSolver.Constraint.do_allows_any?/2, ~LEAN"partial_fixpoint"

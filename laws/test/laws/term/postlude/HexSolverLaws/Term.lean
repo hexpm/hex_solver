@@ -41,8 +41,8 @@ def tmT (r c : Term) (p o : Bool) : Term :=
 
 /-- The package range of `term(:absent)`. -/
 def absPrT : Term :=
-  .map [(.atom "name", fooT), (.atom "constraint", CM.any.term),
-    (.atom "__struct__", .atom "Elixir.HexSolver.PackageRange"), (.atom "repo", .atom "any")]
+  .map [(.atom "__struct__", .atom "Elixir.HexSolver.PackageRange"), (.atom "constraint", CM.any.term),
+    (.atom "name", fooT), (.atom "repo", .atom "any")]
 
 /-- `term(:absent)`, and its inverse when `p` is true. -/
 def absInT (p : Bool) : Term :=
@@ -813,7 +813,8 @@ theorem repo_any_false {r : Term} (h : RepoOK r) : teqB r (.atom "any") = false 
 
 theorem absent_tm (r c : Term) (p o : Bool) (h : RepoOK r) :
     Elixir.HexSolver.Term.«absent?/1» (tmT r c p o) = .ok (boolT false) := by
-  simp only [Elixir.HexSolver.Term.«absent?/1», tm_keys, pr_keys, eq_bool, repo_any_false h]
+  simp only [Elixir.HexSolver.Term.«absent?/1», tm_keys, pr_keys, eq_bool, repo_any_false h,
+    Lynx.Except.withNext_eq]
 
 theorem relation_code (r r' : Term) (a b : Term) (p o p' o' : Bool) (hr : RepoOK r) (D : Dispatcher)
     (opts : Bool) (optsT : Term)
@@ -996,7 +997,7 @@ theorem satisfies_code (r r' : Term) (a b : Term) (p o p' o' : Bool) (hr : RepoO
   cases c <;>
     simp only [Elixir.HexSolver.Term.«satisfies?/2», Elixir.HexSolver.Term.«satisfies?/3», tm_struct, hc, hx,
       bind, Except.bind, pure, Except.pure, tm_range, pr_name, eq_bool, teqB_self, Except.orElse_true,
-      Except.orElse_false, boolT, Except.andAlso_true, rel_subsetB]
+      Except.orElse_false, boolT, Except.andAlso_true, rel_subsetB, Lynx.Except.withNext_eq]
 
 theorem relation_subset (left right outcome : Term)
     (requires : ∃ bound : Nat, ∀ depth : Nat, bound ≤ depth →

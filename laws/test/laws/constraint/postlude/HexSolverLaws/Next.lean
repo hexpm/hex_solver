@@ -658,7 +658,7 @@ macro_rules
     simp only [Term.getMapKeys, List.mapM_cons, List.mapM_nil, HexSolverLaws.rm_find,
       List.find?_cons, Term.equalExact_eq_decide, Term.compareExact_atoms, Std.LawfulEqOrd.compare_eq_iff_eq,
       String.reduceEq, decide_true, decide_false, Option.map_some, Option.bind_some, Option.getD_some,
-      pure, Except.pure, bind, Except.bind, Option.pure_def, Option.bind_eq_bind] at *))
+      pure, Except.pure, bind, Except.bind, Option.pure_def, Option.bind_eq_bind, Lynx.Except.withNext_eq] at *))
 
 def lowOK (lo : Option VS) (il : Bool) (v : VS) : Bool :=
   match lo with
@@ -688,9 +688,9 @@ inductive CM where
   | .empty => .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Empty")]
   | .ver v => v.term
   | .range r => r.term
-  | .any => .map [(.atom "max", .atom "nil"), (.atom "min", .atom "nil"),
-      (.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Range"),
-      (.atom "include_max", .atom "false"), (.atom "include_min", .atom "false")]
+  | .any => .map [(.atom "__struct__", .atom "Elixir.HexSolver.Constraints.Range"),
+      (.atom "include_max", .atom "false"), (.atom "include_min", .atom "false"),
+      (.atom "max", .atom "nil"), (.atom "min", .atom "nil")]
 
 def allowsC (c : CM) (v : VS) : Bool :=
   match c with
