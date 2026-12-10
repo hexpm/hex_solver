@@ -1,5 +1,46 @@
 # CHANGELOG
 
+## v0.3.3 (2026-12-10)
+
+### Enhancements
+
+  * Mark optional dependencies with "(optional)" in failure messages.
+  * Print version bounds next to pre-release versions in one form in failure
+    messages, so `> 1.7.0-rc` prints as `>= 1.7.0-rc.0` and `>= 1.0.1-0` as
+    `> 1.0.0`.
+
+### Bug fixes
+
+  * Don't select an optional dependency that no selected package requires
+    after the solver backtracks away from the version that required it.
+  * Try other versions instead of failing resolution when an optional
+    dependency has no matching versions or conflicts with a requirement from
+    another package, or when the lock contains a package or version that no
+    longer exists.
+  * Fix crashes when a resolution includes packages with the same name from
+    different repos.
+  * Fix resolution failing when adjacent versions of a package depend on a
+    package with the same name and requirement from different repos.
+  * Fix resolution failing when adjacent versions of a package depend on the
+    same package under different app names and the app overrides only one of
+    them.
+  * Accept requirements such as `~> 1.0 or ~> 2.0 and ~> 3.0`, where only some
+    `or` branches are unsatisfiable. Since v0.3.0 they raised
+    `HexSolver.UnsatisfiableRequirementError`.
+  * Fix `BadMapError` and an infinite loop when a package version depends on
+    its own package.
+  * Fix `FunctionClauseError` when the solver combines `or` requirements on a
+    package where a branch is a single version, such as `~> 1.0.0 or == 1.5.0`.
+  * Fix crashes when one package has a required and another an optional
+    dependency on the same package with a requirement that matches no version,
+    such as `< 0.0.0-0`.
+  * Match registry and locked versions with build metadata, such as
+    `1.0.0+build`, against requirements. Hex strips build metadata before
+    calling the solver, so only other callers were affected.
+  * Write a derivation that uses a dependency once on a single line in failure
+    messages, end every failure line with a period, and align lines under
+    numbered lines with the widest line number.
+
 ## v0.3.2 (2026-10-14)
 
 ### Enhancements
