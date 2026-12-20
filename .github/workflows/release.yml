@@ -34,4 +34,4 @@ jobs:
 
       # Publishes the version in mix.exs to Hex, tags it and creates the GitHub
       # release with the version's CHANGELOG.md section, each when it's missing
-      - uses: hexpm/release-action@7579d934de43eb9ef8432210b1ac96adf2f90177
+      - uses: hexpm/release-action@900b652c3256591d7cb3e7605002e73948a251e6
