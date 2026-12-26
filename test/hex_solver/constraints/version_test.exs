@@ -179,8 +179,16 @@ defmodule HexSolver.Constraints.VersionTest do
       check all version1 <- version(),
                 version2 <- version(),
                 version1 != version2 do
-        ranges = Enum.sort([version1, version2], Util.compare(Version))
-        assert Constraint.union(version1, version2) == %Union{ranges: ranges}
+        [lower, upper] = Enum.sort([version1, version2], Util.compare(Version))
+
+        expected =
+          if Range.predecessor(upper) == lower do
+            %Range{min: lower, max: upper, include_min: true, include_max: true}
+          else
+            %Union{ranges: [lower, upper]}
+          end
+
+        assert Constraint.union(version1, version2) == expected
       end
     end
 
